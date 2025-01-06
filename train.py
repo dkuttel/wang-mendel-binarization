@@ -8,7 +8,6 @@ from keras.models import Model
 from keras.callbacks import Callback
 from keras import backend as K, layers
 import datetime
-import math
 
 # Allow GPU memory growth in order to avoid memory allocation errors
 gpus = tf.config.list_physical_devices('GPU')
@@ -22,12 +21,20 @@ if gpus:
 class GroupNormalization(layers.Layer):
     """
     Group Normalization layer as described in the paper "Group Normalization" by Yuxin Wu and Kaiming He.
-    Group Normalization divides the channels into groups and computes within each group the mean and variance for normalization.
-    It is effective for small batch sizes and can be used as an alternative to Batch Normalization.
+    Group Normalization divides the channels into groups and computes within each group the mean and variance for 
+    normalization. Empirically, its accuracy is more stable than batch norm in a wide range of small batch sizes, if 
+    learning rate is adjusted linearly with batch sizes.
+
+    Relation to Layer Normalization: If the number of groups is set to 1, then this operation becomes nearly identical 
+    to Layer Normalization.
+
+    Relation to Instance Normalization: If the number of groups is set to the input dimension (number of groups 
+    is equal to number of channels), then this operation becomes identical to Instance Normalization.
+    You can achieve this via groups=-1.
 
     Parameters:
     -----------
-        groups (int): The number of groups to divide the channels into. Default is 32. If set to -1, the number of groups will be equal to the number of channels.
+        groups (int): The number of groups to divide the channels into. Default is 32.
         epsilon (float): A small float added to variance to avoid dividing by zero. Default is 1e-5.
         **kwargs: Additional keyword arguments to be passed to the parent class.
 
@@ -94,7 +101,7 @@ class GroupNormalization(layers.Layer):
         x = tf.reshape(x, [N, H, W, C])
 
         return x * self.gamma + self.beta
-    
+
     def get_config(self):
         """
         Returns the configuration of the GroupNormalization layer.
@@ -112,75 +119,6 @@ class GroupNormalization(layers.Layer):
             "epsilon": self.epsilon,
         })
         return config
-
-class CosineAnnealingScheduler(Callback):
-    """
-    Callback to implement a cosine annealing learning rate scheduler.
-
-    Parameters:
-    -----------
-    T_max : int
-        The maximum number of epochs.
-    eta_max : float
-        The maximum learning rate.
-    eta_min : float, optional (default=0)
-        The minimum learning rate.
-    verbose : int, optional (default=0)
-        Verbosity mode. 0 = silent, 1 = update messages.
-
-    Methods:
-    --------
-    on_epoch_begin(epoch, logs=None):
-        Called at the beginning of each epoch. Updates the learning rate using
-        the cosine annealing schedule.
-
-    on_epoch_end(epoch, logs=None):
-        Called at the end of each epoch. Logs the current learning rate.
-
-    References:
-    -----------
-        - [SGDR: Stochastic Gradient Descent with Warm Restarts](https://arxiv.org/abs/1608.03983)
-    """
-
-    def __init__(self, T_max: int, eta_max: float, eta_min: float = 0, verbose: int = 0):
-        super(CosineAnnealingScheduler, self).__init__()
-        self.T_max = T_max
-        self.eta_max = eta_max
-        self.eta_min = eta_min
-        self.verbose = verbose
-
-    def on_epoch_begin(self, epoch: int, logs: dict = None) -> None:
-        """
-        Called at the beginning of each epoch to adjust the learning rate using the cosine annealing schedule.
-
-        Args:
-            epoch (int): The current epoch number.
-            logs (dict, optional): Additional information on the epoch. Defaults to None.
-
-        Raises:
-            ValueError: If the optimizer does not have a 'lr' attribute.
-        """
-        if not hasattr(self.model.optimizer, 'lr'):
-            raise ValueError('Optimizer must have a "lr" attribute.')
-        lr = self.eta_min + (self.eta_max - self.eta_min) * (1 + math.cos(math.pi * epoch / self.T_max)) / 2
-        K.set_value(self.model.optimizer.lr, lr)
-        if self.verbose > 0:
-            print('\nEpoch %05d: CosineAnnealingScheduler setting learning '
-                  'rate to %s.' % (epoch + 1, lr))
-
-    def on_epoch_end(self, epoch: int, logs: dict = None) -> None:
-        """
-        Called at the end of each epoch during training.
-
-        Args:
-            epoch (int): The index of the epoch that has just completed.
-            logs (dict, optional): A dictionary of logs from the training process. Defaults to None.
-
-        Returns:
-            None
-        """
-        logs = logs or {}
-        logs['lr'] = K.get_value(self.model.optimizer.lr)
 
 class ModelParameters:
     """
@@ -206,6 +144,10 @@ class ModelParameters:
         The number of samples per gradient update.
     initial_learning_rate : float
         The initial learning rate for the optimizer.
+    decay_steps : int
+        The number of steps to decay the learning rate.
+    minimum_learning_rate : float
+        The minimum learning rate for the optimizer.
     scheduler : str
         The learning rate scheduler to use.
     """
@@ -218,8 +160,13 @@ class ModelParameters:
         self.patience = 5
         self.epochs = 100
         self.batch_size = 32
-        self.initial_learning_rate = 0.01
-        self.scheduler = 'CosineAnnealingScheduler'
+        self.initial_learning_rate = 0.001
+        self.decay_steps = 3500  # number of samples in train dataset * 0.8 / batch size * 100
+        self.minimum_learning_rate = 0.00001
+        self.scheduler = tf.keras.optimizers.schedules.CosineDecay(
+            self.initial_learning_rate, decay_steps=self.decay_steps, alpha=self.minimum_learning_rate
+        )
+
 
 class UNetModel:
     """
@@ -245,6 +192,10 @@ class UNetModel:
         The number of samples per gradient update.
     initial_learning_rate : float
         The initial learning rate for the optimizer.
+    decay_steps : int
+        The number of steps to decay the learning rate.
+    minimum_learning_rate : float
+        The minimum learning rate for the optimizer.
     scheduler : object
         The learning rate scheduler.
 
@@ -285,6 +236,8 @@ class UNetModel:
         self.epochs = params.epochs
         self.batch_size = params.batch_size
         self.initial_learning_rate = params.initial_learning_rate
+        self.decay_steps = params.decay_steps
+        self.minimum_learning_rate = params.minimum_learning_rate
         self.scheduler = params.scheduler
 
         self.model = self.build_unet()
@@ -485,8 +438,7 @@ class UNetModel:
             tf.keras.callbacks.EarlyStopping(patience=self.patience,
                                              monitor='val_loss',
                                              restore_best_weights=True),
-            tf.keras.callbacks.TensorBoard(log_dir=os.path.join(destination_dir, 'logs'), update_freq='batch'),
-            CosineAnnealingScheduler(T_max=self.epochs, eta_max=self.initial_learning_rate, eta_min=self.initial_learning_rate/100)
+            tf.keras.callbacks.TensorBoard(log_dir=os.path.join(destination_dir, 'logs'), update_freq='batch')
         ]
         return callbacks
 
@@ -530,7 +482,7 @@ class UNetModel:
             tuple[float, float]: A tuple containing the validation loss and validation dice coefficient.
 
         """
-        self.model.compile(optimizer=tf.keras.optimizers.Adam(),
+        self.model.compile(optimizer=tf.keras.optimizers.Adam(self.scheduler),
                            loss=self.combined_loss,
                            metrics=[self.dice_coefficient])
 
@@ -656,7 +608,7 @@ if __name__ == "__main__":
 
     train_dataset, validation_dataset = create_dataset(image_dir, mask_dir, parameters.batch_size)
 
-    initial_learning_rates = [0.001, 0.0009, 0.0008, 0.0007, 0.0006, 0.0005]
+    initial_learning_rates = [0.001]
 
     for initial_learning_rate in initial_learning_rates:
         current_time = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
