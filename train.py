@@ -25,6 +25,14 @@ if gpus:
     except RuntimeError as e:
         print(e)
 
+class FixedTemperatureScaling(layers.Layer):
+    def __init__(self, temperature=1.0, **kwargs):
+        super(FixedTemperatureScaling, self).__init__(**kwargs)
+        self.temperature = temperature
+
+    def call(self, inputs):
+        return tf.sigmoid(inputs / self.temperature)
+
 class OverlayImage:
     thickness = 2
     alpha = 0.1
@@ -123,9 +131,11 @@ class VisualizeSegmentationCallback(tf.keras.callbacks.Callback):
 
             ax = axs[i, 2]
             pred_mask = preds[i, ...]
-            ax.imshow(pred_mask[..., 0], cmap='jet', vmin=0, vmax=1)
+            im = ax.imshow(pred_mask[..., 0], cmap='jet', vmin=0, vmax=1)
             ax.set_title(f"Prediction (epoch {epoch+1})")
             ax.axis("off")
+
+            fig.colorbar(im, ax=ax, fraction=0.046, pad=0.04)
 
         plt.tight_layout()
         plt.savefig(os.path.join(self.destination_dir, f"epoch_{epoch+1}.png"))
@@ -285,6 +295,8 @@ class ModelParameters:
         The size of the model architecture (small, medium, or big).
     threshold : float
         The threshold value for binarizing the predictions.
+    temperature : float
+        The temperature value for scaling the logits.
     """
     input_shape: tuple = (1024, 512, 3)
     conv_dropout: float = 0.15
@@ -302,6 +314,7 @@ class ModelParameters:
     )
     model_size: str = 'big'
     threshold: float = 0.5
+    temperature: float = 1.0
 
 class UNetModel:
     """
@@ -357,6 +370,7 @@ class UNetModel:
         self.minimum_learning_rate = params.minimum_learning_rate
         self.scheduler = params.scheduler
         self.threshold = params.threshold
+        self.temperature = params.temperature
 
         if params.model_size == 'small':
             self.model = self.build_unet_small()
@@ -365,7 +379,7 @@ class UNetModel:
         else:
             self.model = self.build_unet()
 
-    def conv_block(self, input: tf.Tensor, num_filters: int) -> tf.Tensor:
+    def conv_block(self, input: tf.Tensor, num_filters: int, w: float = 0) -> tf.Tensor:
         """
         Creates a convolutional block with two convolutional layers, optional group normalization, 
         and ReLU activation functions.
@@ -373,16 +387,23 @@ class UNetModel:
         Args:
             input (tf.Tensor): Input tensor to the convolutional block.
             num_filters (int): Number of filters for the convolutional layers.
+            w (float, optional): Weight for the spatial dropout rate. Default is 0.
 
         Returns:
             tf.Tensor: Output tensor after applying the convolutional block.
         """
         x = Conv2D(num_filters, 3, padding="same")(input)
+        conv_dropout = w * self.conv_dropout
+        if conv_dropout:
+            x = SpatialDropout2D(rate=conv_dropout)(x)
         if self.normalization_groups:
             x = GroupNormalization(groups=self.normalization_groups)(x)
         x = Activation("relu")(x)
 
         x = Conv2D(num_filters, 3, padding="same")(x)
+        conv_dropout = w * self.conv_dropout
+        if conv_dropout:
+            x = SpatialDropout2D(rate=conv_dropout)(x)
         if self.normalization_groups:
             x = GroupNormalization(groups=self.normalization_groups)(x)
         x = Activation("relu")(x)
@@ -416,10 +437,7 @@ class UNetModel:
         Returns:
             tuple[tf.Tensor, tf.Tensor]: A tuple containing the output tensor of the convolutional block and the pooled tensor.
         """
-        x = self.conv_block(input, num_filters)
-        conv_dropout = w * self.conv_dropout
-        if conv_dropout:
-            x = SpatialDropout2D(rate=conv_dropout)(x)
+        x = self.conv_block(input, num_filters, w)
         p = MaxPooling2D((2, 2))(x)
         return x, p
 
@@ -453,20 +471,22 @@ class UNetModel:
         """
         inputs = Input(self.input_shape)
 
-        s1, p1 = self.encoder_block(inputs, 4)
-        s2, p2 = self.encoder_block(p1, 8)
-        s3, p3 = self.encoder_block(p2, 16)
-        s4, p4 = self.encoder_block(p3, 32)
+        s1, p1 = self.encoder_block(inputs, 4, w=1)
+        s2, p2 = self.encoder_block(p1, 8, w=1)
+        s3, p3 = self.encoder_block(p2, 16, w=1)
+        s4, p4 = self.encoder_block(p3, 32, w=1)
 
-        b1 = self.conv_block(p4, 64)
-        b1 = SpatialDropout2D(rate=self.conv_dropout)(b1)
+        b1 = self.conv_block(p4, 64, w=1)
+        # b1 = SpatialDropout2D(rate=self.conv_dropout)(b1)
 
         d1 = self.decoder_block(b1, s4, 32)
         d2 = self.decoder_block(d1, s3, 16)
         d3 = self.decoder_block(d2, s2, 8)
         d4 = self.decoder_block(d3, s1, 4)
 
-        outputs = Conv2D(1, 1, padding="same", activation="sigmoid")(d4)
+        logits = Conv2D(1, 1, padding="same")(d4)
+
+        outputs = FixedTemperatureScaling(temperature=self.temperature)(logits)
 
         model = Model(inputs, outputs, name="UNet_Small")
         return model
@@ -484,14 +504,14 @@ class UNetModel:
         """
         inputs = Input(self.input_shape)
 
-        s1, p1 = self.encoder_block(inputs, 4)
-        s2, p2 = self.encoder_block(p1, 16)
-        s3, p3 = self.encoder_block(p2, 32)
-        s4, p4 = self.encoder_block(p3, 64)
-        s5, p5 = self.encoder_block(p4, 128)
+        s1, p1 = self.encoder_block(inputs, 4, w=1)
+        s2, p2 = self.encoder_block(p1, 16, w=1)
+        s3, p3 = self.encoder_block(p2, 32, w=1)
+        s4, p4 = self.encoder_block(p3, 64, w=1)
+        s5, p5 = self.encoder_block(p4, 128, w=1)
 
-        b1 = self.conv_block(p5, 256)
-        b1 = SpatialDropout2D(rate=self.conv_dropout)(b1)
+        b1 = self.conv_block(p5, 256, w=1)
+        # b1 = SpatialDropout2D(rate=self.conv_dropout)(b1)
 
         d1 = self.decoder_block(b1, s5, 128)
         d2 = self.decoder_block(d1, s4, 64)
@@ -499,7 +519,9 @@ class UNetModel:
         d4 = self.decoder_block(d3, s2, 16)
         d5 = self.decoder_block(d4, s1, 4)
 
-        outputs = Conv2D(1, 1, padding="same", activation="sigmoid")(d5)
+        logits = Conv2D(1, 1, padding="same")(d5)
+
+        outputs = FixedTemperatureScaling(temperature=self.temperature)(logits)
 
         model = Model(inputs, outputs, name="UNet_Medium")
         return model
@@ -517,15 +539,15 @@ class UNetModel:
         """
         inputs = Input(self.input_shape)
 
-        s1, p1 = self.encoder_block(inputs, 4)
-        s2, p2 = self.encoder_block(p1, 16)
-        s3, p3 = self.encoder_block(p2, 32)
-        s4, p4 = self.encoder_block(p3, 64)
-        s5, p5 = self.encoder_block(p4, 128)
-        s6, p6 = self.encoder_block(p5, 256)
+        s1, p1 = self.encoder_block(inputs, 4, w=1)
+        s2, p2 = self.encoder_block(p1, 16, w=1)
+        s3, p3 = self.encoder_block(p2, 32, w=1)
+        s4, p4 = self.encoder_block(p3, 64, w=1)
+        s5, p5 = self.encoder_block(p4, 128, w=1)
+        s6, p6 = self.encoder_block(p5, 256, w=1)
 
-        b1 = self.conv_block(p6, 512)
-        b1 = SpatialDropout2D(rate=self.conv_dropout)(b1)
+        b1 = self.conv_block(p6, 512, w=1)
+        # b1 = SpatialDropout2D(rate=self.conv_dropout)(b1)
 
         d1 = self.decoder_block(b1, s6, 256)
         d2 = self.decoder_block(d1, s5, 128)
@@ -534,7 +556,9 @@ class UNetModel:
         d5 = self.decoder_block(d4, s2, 16)
         d6 = self.decoder_block(d5, s1, 4)
 
-        outputs = Conv2D(1, 1, padding="same", activation="sigmoid")(d6)
+        logits = Conv2D(1, 1, padding="same")(d6)
+
+        outputs = FixedTemperatureScaling(temperature=self.temperature)(logits)
 
         model = Model(inputs, outputs, name="UNet_Big")
         return model
@@ -619,7 +643,7 @@ class UNetModel:
                 model_path=os.path.join(destination_dir, "best_model"),
                 test_dataset=test_dataset,
                 destination_dir=os.path.join(destination_dir, "predictions_per_epoch"),
-                threshold_list=[0.1, 0.5, 0.9]
+                threshold_list=[0.3, 0.6, 0.9]
             )
         ]
         return callbacks
@@ -981,85 +1005,97 @@ if __name__ == "__main__":
     max_sensitivity = 0
     best_model = None
 
-    train_image_dir = r"N:\daniel.kuttel\Repos\preview-module-segmentation-train\dataset_soft\train\samples"
-    train_mask_dir = r"N:\daniel.kuttel\Repos\preview-module-segmentation-train\dataset_soft\train\softer_annots"
-
-    test_image_dir = r"N:\daniel.kuttel\Repos\preview-module-segmentation-train\dataset_soft\test\samples"
-    test_mask_dir = r"N:\daniel.kuttel\Repos\preview-module-segmentation-train\dataset_soft\test\softer_annots"
+    root_folder = f'N:\\daniel.kuttel\\Repos\\preview-module-segmentation-train'
 
     batch_size = 32
     threshold = 0.5
     patience = 5
     first_decay_steps = 1530
-    alpha_combined_loss = 1.0
-    modell_size_list = ['big']
-    dropout_list = [0.5]
-    alpha_tversky_loss = 0.5
+    alpha_combined_loss = 0.9
+    modell_size = 'big'  # 'medium' seems to be a good value
+    alpha_tversky_loss = 0.3  # 0.5 seems to be a good value
+    temperature = 2
     epoch = 30
 
-    train_dataset_parameters = DatasetParameters(
-        name='train',
-        image_dir=train_image_dir,
-        mask_dir=train_mask_dir,
-        batch_size=batch_size,
-        shuffle=True,
-        train_ratio=0.8,
-        validation_ratio=0.2
-    )
-    train_dataset, validation_dataset = create_dataset(train_dataset_parameters)
+    # should try different iteration values for the dilated convolutions, eg 3, 4
+    soft_value_list = [
+        (1.0, 0.25),
+        (1.0, 0.75),
+        (1.0, 1.0),
+        (0.5, 0.5),
+        (0.5, 0.25)
+    ]
+    dropout = 0.2
 
-    test_dataset_parameters = DatasetParameters('test', test_image_dir, test_mask_dir, batch_size, threshold=0.95)
-    test_dataset, _ = create_dataset(test_dataset_parameters)
+    for soft_value, softer_value in soft_value_list:
+        train_image_dir = f"{root_folder}\\dataset_soft\\train\\samples_wo_gel"
+        train_mask_dir = f"{root_folder}\\dataset_soft\\train\\softer_annots_{soft_value}_{softer_value}"
 
-    for modell_size in modell_size_list:
-        for dropout in dropout_list:
-            current_time = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
-            destination_dir = f"train_{current_time}"
-            os.makedirs(destination_dir, exist_ok=True)
-            log_file = os.path.join(destination_dir, 'log.txt')
-            train_dataset_parameters.save_log(destination_dir)
-            test_dataset_parameters.save_log(destination_dir)
+        test_image_dir = f"{root_folder}\\dataset_soft\\test\\samples"
+        test_mask_dir = f"{root_folder}\\dataset_soft\\test\\softer_annots_{soft_value}_{softer_value}"
 
-            parameters = ModelParameters()
-            parameters.batch_size = batch_size
-            parameters.epochs = epoch
-            parameters.patience = patience
-            parameters.decay_steps = first_decay_steps
-            parameters.model_size = modell_size
-            parameters.conv_dropout = dropout
-            parameters.threshold = threshold
-            parameters.alpha_combined_loss = alpha_combined_loss
-            parameters.alpha_tversky_loss = alpha_tversky_loss
+        train_dataset_parameters = DatasetParameters(
+            name='train',
+            image_dir=train_image_dir,
+            mask_dir=train_mask_dir,
+            batch_size=batch_size,
+            shuffle=True,
+            train_ratio=0.8,
+            validation_ratio=0.2
+        )
+        train_dataset, validation_dataset = create_dataset(train_dataset_parameters)
 
-            parameters.scheduler = tf.keras.optimizers.schedules.CosineDecay(
-                parameters.initial_learning_rate,
-                decay_steps=parameters.decay_steps,
-                alpha=parameters.minimum_learning_rate
-            )  
+        test_dataset_parameters = DatasetParameters('test', test_image_dir, test_mask_dir, batch_size, threshold=0.95)
+        test_dataset, _ = create_dataset(test_dataset_parameters)
 
-            try:
-                unet_model = UNetModel(parameters)
-                history = unet_model.train(train_dataset, validation_dataset, test_dataset, destination_dir)
-                test_sensitivity, test_iou = evaluate_on_test_data(unet_model.model, test_dataset, threshold)
+        current_time = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
+        destination_dir = f"train_{current_time}"
+        os.makedirs(destination_dir, exist_ok=True)
+        log_file = os.path.join(destination_dir, 'log.txt')
+        train_dataset_parameters.save_log(destination_dir)
+        test_dataset_parameters.save_log(destination_dir)
 
-                K.clear_session()
+        parameters = ModelParameters()
+        parameters.batch_size = batch_size
+        parameters.epochs = epoch
+        parameters.patience = patience
+        parameters.decay_steps = first_decay_steps
+        parameters.model_size = modell_size
+        parameters.conv_dropout = dropout
+        parameters.threshold = threshold
+        parameters.alpha_combined_loss = alpha_combined_loss
+        parameters.alpha_tversky_loss = alpha_tversky_loss
+        parameters.temperature = temperature
 
-                predict_and_save(
-                    os.path.join(destination_dir, 'best_model'),
-                    test_dataset,
-                    os.path.join(destination_dir, 'predictions'),
-                    [0.1, 0.5, 0.9]  # also update in set_callbacks()
-                )
-                print(f"Overlayed predictions saved to {os.path.join(destination_dir, 'predictions')}")
+        parameters.scheduler = tf.keras.optimizers.schedules.CosineDecay(
+            parameters.initial_learning_rate,
+            decay_steps=parameters.decay_steps,
+            alpha=parameters.minimum_learning_rate
+        )  
 
-                if test_sensitivity > max_sensitivity:
-                    best_sensitivity = test_sensitivity
-                    best_iou = test_iou
-                    best_model = destination_dir
+        try:
+            unet_model = UNetModel(parameters)
+            history = unet_model.train(train_dataset, validation_dataset, test_dataset, destination_dir)
+            test_sensitivity, test_iou = evaluate_on_test_data(unet_model.model, test_dataset, threshold)
 
-            except Exception as e:
-                with open(log_file, 'a') as log:
-                    log.write(f"Error message: {str(e)}\n")
-                print(f"Error occurred. Logged and continuing after a short delay.")
+            K.clear_session()
+
+            predict_and_save(
+                os.path.join(destination_dir, 'best_model'),
+                test_dataset,
+                os.path.join(destination_dir, 'predictions'),
+                [0.3, 0.6, 0.9]  # also update in set_callbacks()
+            )
+            print(f"Overlayed predictions saved to {os.path.join(destination_dir, 'predictions')}")
+
+            if test_sensitivity > max_sensitivity:
+                best_sensitivity = test_sensitivity
+                best_iou = test_iou
+                best_model = destination_dir
+
+        except Exception as e:
+            with open(log_file, 'a') as log:
+                log.write(f"Error message: {str(e)}\n")
+            print(f"Error occurred. Logged and continuing after a short delay.")
 
     print(f'Best model: {best_model}, Sensitivity: {best_sensitivity:.4f}, IoU: {best_iou:.4f}')
