@@ -1,5 +1,6 @@
 import os
 import tensorflow as tf
+import tensorflow_addons as tfa
 from keras.layers import (
     Conv2D, Activation, SpatialDropout2D, Conv2DTranspose, MaxPooling2D,
     concatenate, Input
@@ -441,7 +442,7 @@ class UNetModel:
         p = MaxPooling2D((2, 2))(x)
         return x, p
 
-    def decoder_block(self, input: tf.Tensor, skip_features: tf.Tensor, num_filters: int) -> tf.Tensor:
+    def decoder_block(self, input: tf.Tensor, skip_features: tf.Tensor, num_filters: int, w: float = 0) -> tf.Tensor:
         """
         Decoder block for the U-Net architecture.
 
@@ -455,7 +456,7 @@ class UNetModel:
         """
         x = self.conv_transpose_block(input, num_filters)
         x = concatenate([x, skip_features], axis=3)
-        x = self.conv_block(x, num_filters)
+        x = self.conv_block(x, num_filters, w)
         return x
     
     def build_unet_small(self) -> Model:
@@ -479,10 +480,10 @@ class UNetModel:
         b1 = self.conv_block(p4, 64, w=1)
         # b1 = SpatialDropout2D(rate=self.conv_dropout)(b1)
 
-        d1 = self.decoder_block(b1, s4, 32)
-        d2 = self.decoder_block(d1, s3, 16)
-        d3 = self.decoder_block(d2, s2, 8)
-        d4 = self.decoder_block(d3, s1, 4)
+        d1 = self.decoder_block(b1, s4, 32, w=1)
+        d2 = self.decoder_block(d1, s3, 16, w=1)
+        d3 = self.decoder_block(d2, s2, 8, w=1)
+        d4 = self.decoder_block(d3, s1, 4, w=1)
 
         logits = Conv2D(1, 1, padding="same")(d4)
 
@@ -513,11 +514,11 @@ class UNetModel:
         b1 = self.conv_block(p5, 256, w=1)
         # b1 = SpatialDropout2D(rate=self.conv_dropout)(b1)
 
-        d1 = self.decoder_block(b1, s5, 128)
-        d2 = self.decoder_block(d1, s4, 64)
-        d3 = self.decoder_block(d2, s3, 32)
-        d4 = self.decoder_block(d3, s2, 16)
-        d5 = self.decoder_block(d4, s1, 4)
+        d1 = self.decoder_block(b1, s5, 128, w=1)
+        d2 = self.decoder_block(d1, s4, 64, w=1)
+        d3 = self.decoder_block(d2, s3, 32, w=1)
+        d4 = self.decoder_block(d3, s2, 16, w=1)
+        d5 = self.decoder_block(d4, s1, 4, w=1)
 
         logits = Conv2D(1, 1, padding="same")(d5)
 
@@ -549,12 +550,12 @@ class UNetModel:
         b1 = self.conv_block(p6, 512, w=1)
         # b1 = SpatialDropout2D(rate=self.conv_dropout)(b1)
 
-        d1 = self.decoder_block(b1, s6, 256)
-        d2 = self.decoder_block(d1, s5, 128)
-        d3 = self.decoder_block(d2, s4, 64)
-        d4 = self.decoder_block(d3, s3, 32)
-        d5 = self.decoder_block(d4, s2, 16)
-        d6 = self.decoder_block(d5, s1, 4)
+        d1 = self.decoder_block(b1, s6, 256, w=1)
+        d2 = self.decoder_block(d1, s5, 128, w=1)
+        d3 = self.decoder_block(d2, s4, 64, w=1)
+        d4 = self.decoder_block(d3, s3, 32, w=1)
+        d5 = self.decoder_block(d4, s2, 16, w=1)
+        d6 = self.decoder_block(d5, s1, 4, w=1)
 
         logits = Conv2D(1, 1, padding="same")(d6)
 
@@ -584,7 +585,7 @@ class UNetModel:
             - The loss is then computed as 1 - Tversky index.
             - `alpha_tversky_loss` is a parameter that controls the balance between
               false positives and false negatives.
-            - greater `alpha_tversky_loss` means
+            - greater `alpha_tversky_loss` means more weight on false positives.
             - `smooth` is a small constant added to avoid division by zero.
         """
         y_true = tf.cast(y_true, tf.float32)
@@ -842,8 +843,8 @@ def create_dataset(parameters: DatasetParameters) -> tuple[tf.data.Dataset, tf.d
         train_size = int(parameters.train_ratio * num_samples)
         val_size = int(parameters.validation_ratio * num_samples)
 
-        train_dataset = dataset.take(train_size).batch(batch_size).prefetch(tf.data.AUTOTUNE)
-        validation_dataset = dataset.skip(train_size).take(val_size).batch(batch_size).prefetch(tf.data.AUTOTUNE)
+        train_dataset = dataset.take(train_size).batch(parameters.batch_size).prefetch(tf.data.AUTOTUNE)
+        validation_dataset = dataset.skip(train_size).take(val_size).batch(parameters.batch_size).prefetch(tf.data.AUTOTUNE)
 
         return train_dataset, validation_dataset
 
@@ -866,6 +867,8 @@ def augment_image_and_mask(image: tf.Tensor, mask: tf.Tensor, seed: int = 42) ->
     - Flip the image and mask up and down.
     - Adjust the brightness of the image.
     - Adjust the contrast of the image.
+    - Rotate the image and mask.
+    - Translate (shift) the image and mask.
 
     Args:
         image (tf.Tensor): The input image tensor.
@@ -874,19 +877,38 @@ def augment_image_and_mask(image: tf.Tensor, mask: tf.Tensor, seed: int = 42) ->
     Returns:
         tuple[tf.Tensor, tf.Tensor]: The augmented image and mask tensors.
     """
+    
+    # Random flips
     if tf.random.uniform((), seed=seed) > 0.5:
         image = tf.image.flip_left_right(image)
         mask = tf.image.flip_left_right(mask)
     if tf.random.uniform((), seed=seed + 1) > 0.5:
         image = tf.image.flip_up_down(image)
         mask = tf.image.flip_up_down(mask)
+    
+    # Brightness and contrast adjustments
     if tf.random.uniform((), seed=seed + 2) > 0.5:
         image = tf.image.adjust_brightness(image, 0.1)
     if tf.random.uniform((), seed=seed + 3) > 0.5:
         image = tf.image.adjust_contrast(image, 1.2)
-
+    
+    # Random rotation (by ±15 degrees)
+    if tf.random.uniform((), seed=seed + 4) > 0.5:
+        angle = tf.random.uniform((), minval=-15, maxval=15) * (3.1415927 / 180.0)
+        image = tfa.image.rotate(image, angle, fill_mode='nearest')
+        mask = tfa.image.rotate(mask, angle, fill_mode='nearest')
+    
+    # TODO: Add random zoom (scaling)
+    
+    # Random translation (shifting)
+    if tf.random.uniform((), seed=seed + 6) > 0.5:
+        tx = tf.random.uniform((), minval=-10, maxval=10)
+        ty = tf.random.uniform((), minval=-10, maxval=10)
+        image = tfa.image.translate(image, [tx, ty], fill_mode='nearest')
+        mask = tfa.image.translate(mask, [tx, ty], fill_mode='nearest')
+    
     image = tf.clip_by_value(image, 0.0, 1.0)
-
+    
     return image, mask
 
 def load_image_and_mask(image_file: tf.Tensor, mask_file: tf.Tensor, threshold: float = None, augment: bool = True) -> tuple[tf.Tensor, tf.Tensor]:
@@ -1012,20 +1034,17 @@ if __name__ == "__main__":
     patience = 5
     first_decay_steps = 1530
     alpha_combined_loss = 0.9
-    modell_size = 'big'  # 'medium' seems to be a good value
+    modell_size = 'big'  # 'big' seems to be a good value
     alpha_tversky_loss = 0.3  # 0.5 seems to be a good value
     temperature = 2
     epoch = 30
+    dropout = 0.2  # encoder and decoder dropout
 
     # should try different iteration values for the dilated convolutions, eg 3, 4
+    # should try different values for the temperature, eg 0.75 softer value may be better with a lower temperature
     soft_value_list = [
-        (1.0, 0.25),
-        (1.0, 0.75),
-        (1.0, 1.0),
-        (0.5, 0.5),
         (0.5, 0.25)
     ]
-    dropout = 0.2
 
     for soft_value, softer_value in soft_value_list:
         train_image_dir = f"{root_folder}\\dataset_soft\\train\\samples_wo_gel"
