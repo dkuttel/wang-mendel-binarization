@@ -2,11 +2,21 @@ import cv2
 import numpy as np
 import os
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from dataclasses import dataclass
+
+@dataclass
+class Ring:
+    operation: str
+    soft_value: float
+    iterations: int
+    dilation_size: int = 100
+    shape: int = cv2.MORPH_ELLIPSE
 
 dilation_size = 100
 soft_value = 1.0
 softer_value = 0.25
-rings = [(soft_value, 1), (softer_value, 1)]
+iteration = 1
+rings = [Ring('dilate', soft_value, iteration, dilation_size), Ring('dilate', softer_value, iteration, dilation_size)]
 threshold_val = 127
 folder = 'test'
 root_folder = f'N:\\daniel.kuttel\\Repos\\preview-module-segmentation-train'
@@ -17,10 +27,7 @@ output_folder = f'{root_folder}\\dataset_soft\\{folder}\\softer_annots_{soft_val
 if not os.path.exists(output_folder):
     os.makedirs(output_folder)
 
-# Morfológiai kernel létrehozása (pl. 5x5 ellipszis)
-kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (dilation_size, dilation_size))
-
-def process_mask(filename, rings):
+def process_mask(filename, rings: list[Ring]):
     mask_path = os.path.join(input_folder, filename)
     mask_gray = cv2.imread(mask_path, cv2.IMREAD_GRAYSCALE)
     _, bin_mask = cv2.threshold(mask_gray, threshold_val, 255, cv2.THRESH_BINARY)
@@ -32,13 +39,16 @@ def process_mask(filename, rings):
     # Az aktuális maszkot használjuk az iterációkhoz
     current_mask = bin_mask.copy()
 
-    for soft_value, iterations in rings:
+    for params in rings:
+        # Morfológiai kernel létrehozása (pl. 5x5 ellipszis)
+        kernel = cv2.getStructuringElement(params.shape, (params.dilation_size, params.dilation_size))
+
         # Diláció végrehajtása az adott iterációs számmal
-        dilated = cv2.dilate(current_mask, kernel, iterations=iterations)
+        dilated = cv2.dilate(current_mask, kernel, iterations=params.iterations)
         # Gyűrűs terület meghatározása
         ring = (dilated == 255) & (current_mask == 0)
         # Gyűrű hozzáadása a kimeneti maszkhoz a soft értékkel
-        out_mask[ring] = soft_value
+        out_mask[ring] = params.soft_value
         # Frissítjük a jelenlegi maszkot a dilált maszkkal
         current_mask = dilated
 
