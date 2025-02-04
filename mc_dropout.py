@@ -4,6 +4,7 @@ import tensorflow as tf
 from train import create_dataset, DatasetParameters
 import matplotlib.pyplot as plt
 import cv2
+from tqdm import tqdm
 
 def mc_dropout_predictions(model, dataset, num_samples=50):
     """
@@ -31,9 +32,24 @@ def mc_dropout_predictions(model, dataset, num_samples=50):
         yield batch_images.numpy(), batch_true_masks.numpy(), mean_prediction, std_prediction
 
 
-def generate_mask(mean_prediction, std_prediction, mean_threshold=0.70, std_threshold=0.175):
+def generate_mask(mean_prediction, std_prediction, mean_threshold, std_threshold):
     """Generate a binary mask where mean_prediction > mean_threshold AND std_prediction < std_threshold."""
     mask = np.logical_and(mean_prediction > mean_threshold, std_prediction < std_threshold).astype(np.uint8) * 255
+    return mask
+
+def generate_mask_with_sliding_window(mean_prediction, std_prediction, mean_threshold, std_threshold, window_size):
+    """Generate a binary mask using a sliding window approach."""
+    mask = np.zeros_like(mean_prediction, dtype=np.uint8)
+    half_window = window_size // 2
+
+    for i in range(half_window, mean_prediction.shape[0] - half_window):
+        for j in range(half_window, mean_prediction.shape[1] - half_window):
+            window_mean = mean_prediction[i-half_window:i+half_window+1, j-half_window:j+half_window+1]
+            window_std = std_prediction[i-half_window:i+half_window+1, j-half_window:j+half_window+1]
+
+            if np.mean(window_mean) > mean_threshold and np.mean(window_std) < std_threshold:
+                mask[i, j] = 255
+
     return mask
 
 
@@ -107,12 +123,13 @@ def visualize_uncertainty(image, true_mask, mean_prediction, std_prediction, mas
 
 if __name__ == "__main__":
     # Define paths (modify as needed)
-    model_path = r"\\3dhistech.com\Files\Dev\IA\AI\PrivateStorage\users\dani\regular_segmentor\train_20250202-033603\best_model"
+    model_path = r"\\3dhistech.com\Files\Dev\IA\AI\PrivateStorage\users\dani\regular_segmentor\train_20250201-235917\best_model"
     test_image_dir = r"\\3dhistech.com\Files\Dev\IA\AI\PrivateStorage\users\dani\regular_segmentor\dataset\test\samples"
     test_mask_dir = r"\\3dhistech.com\Files\Dev\IA\AI\PrivateStorage\users\dani\regular_segmentor\dataset\test\annots"
     batch_size = 32
-    mean_threshold=0.70
-    std_threshold=0.5
+    mean_threshold = 0.95
+    std_threshold = 1.0
+    window_size = 10
 
     # Load dataset using train.py utilities
     test_dataset_params = DatasetParameters(name='test',
@@ -126,16 +143,18 @@ if __name__ == "__main__":
 
     # Perform MC Dropout inference batch-wise
     id = 0
-    for batch_images, batch_true_masks, mean_pred, std_pred in mc_dropout_predictions(model, test_dataset):
+    total_batches = len(test_dataset)
+    for batch_images, batch_true_masks, mean_pred, std_pred in tqdm(mc_dropout_predictions(model, test_dataset), total=total_batches, desc="Processing Batches"):
         for i in range(batch_images.shape[0]):
             image = batch_images[i]
             true_mask = batch_true_masks[i]
             mean_map = mean_pred[i]
             std_map = std_pred[i]
-            mask = generate_mask(mean_map, std_map, mean_threshold, std_threshold)
+            mean_map = (mean_map - np.min(mean_map)) / (np.max(mean_map) - np.min(mean_map))
+            std_map = (std_map - np.min(std_map)) / (np.max(std_map) - np.min(std_map))
+            mask = generate_mask_with_sliding_window(mean_map, std_map, mean_threshold, std_threshold, window_size)
 
             filename = f"uncertainty_{id}.png"
             visualize_uncertainty(image, true_mask, mean_map, std_map, mask, filename)
 
-            print("Visualization complete for one batch image.")
             id += 1
