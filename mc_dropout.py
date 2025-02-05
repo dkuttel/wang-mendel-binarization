@@ -1,22 +1,39 @@
 import os
+import sys
 import numpy as np
 import tensorflow as tf
+import pickle
+import subprocess
 from train import create_dataset, DatasetParameters
-import matplotlib.pyplot as plt
-import cv2
 from tqdm import tqdm
+from typing import Generator
+from dataclasses import dataclass
+import time
 
-def mc_dropout_predictions(model, dataset, num_samples=50):
+@dataclass
+class BatchData:
+    images: np.ndarray
+    true_masks: np.ndarray
+    mean_predictions: np.ndarray
+    std_predictions: np.ndarray
+
+def mc_dropout_predictions(
+        model: tf.keras.Model, dataset: tf.data.Dataset, num_samples: int = 50, normalize=True
+) -> Generator[BatchData, None, None]:
     """
-    Perform Monte Carlo Dropout by running multiple forward passes with training=True.
+    Generate Monte Carlo Dropout predictions for a given model and dataset.
 
     Args:
-        model (tf.keras.Model): The trained model.
-        dataset (tf.data.Dataset): The dataset on which to run MC Dropout.
-        num_samples (int): The number of stochastic forward passes to perform.
+        model (tf.keras.Model): The trained Keras model to use for predictions.
+        dataset (tf.data.Dataset): The dataset to predict on, yielding batches of images and true masks.
+        num_samples (int, optional): The number of Monte Carlo samples to draw. Defaults to 50.
 
     Yields:
-        tuple: Mean and standard deviation of the predictions for each batch.
+        Generator[BatchData, None, None]: A generator yielding BatchData objects containing:
+            - images (np.ndarray): The batch of input images.
+            - true_masks (np.ndarray): The batch of true masks.
+            - mean_prediction (np.ndarray): The mean prediction over the Monte Carlo samples.
+            - std_prediction (np.ndarray): The standard deviation of the predictions over the Monte Carlo samples.
     """
     for batch_images, batch_true_masks in dataset:
         batch_preds = []
@@ -28,133 +45,67 @@ def mc_dropout_predictions(model, dataset, num_samples=50):
         mean_prediction = np.mean(batch_preds, axis=0)
         std_prediction = np.std(batch_preds, axis=0)
 
-        print(f"Batch Mean Shape: {mean_prediction.shape}, Batch Std Shape: {std_prediction.shape}")
-        yield batch_images.numpy(), batch_true_masks.numpy(), mean_prediction, std_prediction
+        if normalize:
+            mean_prediction = (mean_prediction - np.min(mean_prediction)) / (np.max(mean_prediction) - np.min(mean_prediction))
+            std_prediction = (std_prediction - np.min(std_prediction)) / (np.max(std_prediction) - np.min(std_prediction))
 
-
-def generate_mask(mean_prediction, std_prediction, mean_threshold, std_threshold):
-    """Generate a binary mask where mean_prediction > mean_threshold AND std_prediction < std_threshold."""
-    mask = np.logical_and(mean_prediction > mean_threshold, std_prediction < std_threshold).astype(np.uint8) * 255
-    return mask
-
-def generate_mask_with_sliding_window(mean_prediction, std_prediction, mean_threshold, std_threshold, window_size):
-    """Generate a binary mask using a sliding window approach."""
-    mask = np.zeros_like(mean_prediction, dtype=np.uint8)
-    half_window = window_size // 2
-
-    for i in range(half_window, mean_prediction.shape[0] - half_window):
-        for j in range(half_window, mean_prediction.shape[1] - half_window):
-            window_mean = mean_prediction[i-half_window:i+half_window+1, j-half_window:j+half_window+1]
-            window_std = std_prediction[i-half_window:i+half_window+1, j-half_window:j+half_window+1]
-
-            if np.mean(window_mean) > mean_threshold and np.mean(window_std) < std_threshold:
-                mask[i, j] = 255
-
-    return mask
-
-
-class OverlayImage:
-    thickness = 2
-    alpha = 0.1
-    prediction_color = (0, 255, 0)
-    fn_color = (255, 0, 0)
-
-    def __init__(self, image, true_mask, prediction_mask):
-        self.image = image
-        self.true_mask = true_mask
-        self.prediction_mask = prediction_mask
-
-    def compute_false_negatives(self, mask, prediction):
-        return np.logical_and(mask == 1, prediction == 0).astype(np.uint8)
-
-    def apply_overlay(self, rgb_image, overlay_image, color):
-        overlay = rgb_image.copy()
-        if np.max(overlay_image) == 255:
-            overlay_image = overlay_image / 255
-        overlay_image = np.repeat(overlay_image, 3, axis=-1)
-        overlay[overlay_image[:, :, 0] == 1] = color
-        overlayed_image = cv2.addWeighted(overlay, self.alpha, rgb_image, 1 - self.alpha, 0)
-        return np.clip(overlayed_image, 0, 1)
-
-    def create_image(self):
-        false_negatives = self.compute_false_negatives(self.true_mask, self.prediction_mask)
-        image_with_prediction = self.apply_overlay(self.image, self.prediction_mask, self.prediction_color)
-        final_image = self.apply_overlay(image_with_prediction, false_negatives, self.fn_color)
-
-        return final_image
-
-
-def visualize_uncertainty(image, true_mask, mean_prediction, std_prediction, mask, filename):
-    """Save uncertainty heatmap over the image to a file with mean prediction and mask included."""
-    plt.figure(figsize=(20, 7))
-
-    plt.subplot(1, 5, 1)
-    plt.imshow(image)
-    plt.axis("off")
-    plt.title("Original Image")
-
-    plt.subplot(1, 5, 2)
-    plt.imshow(mean_prediction[..., 0], cmap="gray")
-    plt.axis("off")
-    plt.title("Mean Prediction")
-
-    plt.subplot(1, 5, 3)
-    plt.imshow(std_prediction[..., 0], cmap="jet")
-    plt.colorbar()
-    plt.axis("off")
-    plt.title("Uncertainty Heatmap (MC Dropout)")
-
-    plt.subplot(1, 5, 4)
-    plt.imshow(mask, cmap="gray")
-    plt.axis("off")
-    plt.title(f"Binary Mask (Mean > {mean_threshold}, Std < {std_threshold})")
-
-    overlay = OverlayImage(image, true_mask, mask)
-    overlayed_image = overlay.create_image()
-    plt.subplot(1, 5, 5)
-    plt.imshow(overlayed_image)
-    plt.axis("off")
-    plt.title("Overlayed Image")
-
-    plt.tight_layout()
-    plt.savefig(os.path.join("uncertainty_outputs", filename))
-    plt.close()
-
+        yield BatchData(batch_images.numpy(), batch_true_masks.numpy(), mean_prediction, std_prediction)
 
 if __name__ == "__main__":
-    # Define paths (modify as needed)
     model_path = r"\\3dhistech.com\Files\Dev\IA\AI\PrivateStorage\users\dani\regular_segmentor\train_20250201-235917\best_model"
     test_image_dir = r"\\3dhistech.com\Files\Dev\IA\AI\PrivateStorage\users\dani\regular_segmentor\dataset\test\samples"
     test_mask_dir = r"\\3dhistech.com\Files\Dev\IA\AI\PrivateStorage\users\dani\regular_segmentor\dataset\test\annots"
-    batch_size = 32
-    mean_threshold = 0.95
+    output_dir = "uncertainty_outputs"
+    os.makedirs(output_dir, exist_ok=True)
+
+    batch_size = 64
+    mean_threshold = 0.4
     std_threshold = 1.0
     window_size = 10
 
-    # Load dataset using train.py utilities
     test_dataset_params = DatasetParameters(name='test',
                                             image_dir=test_image_dir,
                                             mask_dir=test_mask_dir,
                                             batch_size=batch_size)
     test_dataset, _ = create_dataset(test_dataset_params)
 
-    # Load trained model
     model = tf.keras.models.load_model(model_path, compile=False)
 
-    # Perform MC Dropout inference batch-wise
-    id = 0
+    batch_id = 0
     total_batches = len(test_dataset)
-    for batch_images, batch_true_masks, mean_pred, std_pred in tqdm(mc_dropout_predictions(model, test_dataset), total=total_batches, desc="Processing Batches"):
-        for i in range(batch_images.shape[0]):
-            image = batch_images[i]
-            true_mask = batch_true_masks[i]
-            mean_map = mean_pred[i]
-            std_map = std_pred[i]
-            mean_map = (mean_map - np.min(mean_map)) / (np.max(mean_map) - np.min(mean_map))
-            std_map = (std_map - np.min(std_map)) / (np.max(std_map) - np.min(std_map))
-            mask = generate_mask_with_sliding_window(mean_map, std_map, mean_threshold, std_threshold, window_size)
+    total_images = len(os.listdir(test_image_dir))
+    print(f"Processing {total_batches} batches ({total_images} images)...")
 
-            filename = f"uncertainty_{id}.png"
-            visualize_uncertainty(image, true_mask, mean_map, std_map, mask, filename)
+    subprocesses = []
 
-            id += 1
+    for batch_data in tqdm(mc_dropout_predictions(model, test_dataset), total=total_batches, desc="Making predictions"):
+
+        # Save batch data as a single pickle file
+        pickle_filename = os.path.join(output_dir, f"batch_{batch_id}.pkl")
+        with open(pickle_filename, "wb") as f:
+            pickle.dump({
+                "batch_images": batch_data.images,
+                "batch_true_masks": batch_data.true_masks,
+                "mean_predictions": batch_data.mean_predictions,
+                "std_predictions": batch_data.std_predictions,
+                "mean_threshold": mean_threshold,
+                "std_threshold": std_threshold,
+                "window_size": window_size,
+                "batch_id": batch_id
+            }, f)
+
+        proc = subprocess.Popen([sys.executable, "visualize.py", pickle_filename])
+        subprocesses.append(proc)
+
+        batch_id += 1
+
+    # Check if all subprocesses have terminated
+    while subprocesses:
+        for proc in subprocesses:
+            retcode = proc.poll()
+            if retcode is not None:
+                subprocesses.remove(proc)
+        if not subprocesses:
+            print("All subprocesses have terminated.")
+        else:
+            time.sleep(1)
