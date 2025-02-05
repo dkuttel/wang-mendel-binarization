@@ -472,8 +472,8 @@ class UNetModel:
         """
         inputs = Input(self.input_shape)
 
-        s1, p1 = self.encoder_block(inputs, 4, w=1)
-        s2, p2 = self.encoder_block(p1, 8, w=1)
+        s1, p1 = self.encoder_block(inputs, 4, w=0)
+        s2, p2 = self.encoder_block(p1, 8, w=0)
         s3, p3 = self.encoder_block(p2, 16, w=1)
         s4, p4 = self.encoder_block(p3, 32, w=1)
 
@@ -482,8 +482,8 @@ class UNetModel:
 
         d1 = self.decoder_block(b1, s4, 32, w=1)
         d2 = self.decoder_block(d1, s3, 16, w=1)
-        d3 = self.decoder_block(d2, s2, 8, w=1)
-        d4 = self.decoder_block(d3, s1, 4, w=1)
+        d3 = self.decoder_block(d2, s2, 8, w=0)
+        d4 = self.decoder_block(d3, s1, 4, w=0)
 
         logits = Conv2D(1, 1, padding="same")(d4)
 
@@ -505,8 +505,8 @@ class UNetModel:
         """
         inputs = Input(self.input_shape)
 
-        s1, p1 = self.encoder_block(inputs, 4, w=1)
-        s2, p2 = self.encoder_block(p1, 16, w=1)
+        s1, p1 = self.encoder_block(inputs, 4, w=0)
+        s2, p2 = self.encoder_block(p1, 16, w=0)
         s3, p3 = self.encoder_block(p2, 32, w=1)
         s4, p4 = self.encoder_block(p3, 64, w=1)
         s5, p5 = self.encoder_block(p4, 128, w=1)
@@ -517,8 +517,8 @@ class UNetModel:
         d1 = self.decoder_block(b1, s5, 128, w=1)
         d2 = self.decoder_block(d1, s4, 64, w=1)
         d3 = self.decoder_block(d2, s3, 32, w=1)
-        d4 = self.decoder_block(d3, s2, 16, w=1)
-        d5 = self.decoder_block(d4, s1, 4, w=1)
+        d4 = self.decoder_block(d3, s2, 16, w=0)
+        d5 = self.decoder_block(d4, s1, 4, w=0)
 
         logits = Conv2D(1, 1, padding="same")(d5)
 
@@ -540,9 +540,9 @@ class UNetModel:
         """
         inputs = Input(self.input_shape)
 
-        s1, p1 = self.encoder_block(inputs, 4, w=1)
-        s2, p2 = self.encoder_block(p1, 16, w=1)
-        s3, p3 = self.encoder_block(p2, 32, w=1)
+        s1, p1 = self.encoder_block(inputs, 4, w=0)
+        s2, p2 = self.encoder_block(p1, 16, w=0)
+        s3, p3 = self.encoder_block(p2, 32, w=0)
         s4, p4 = self.encoder_block(p3, 64, w=1)
         s5, p5 = self.encoder_block(p4, 128, w=1)
         s6, p6 = self.encoder_block(p5, 256, w=1)
@@ -553,9 +553,9 @@ class UNetModel:
         d1 = self.decoder_block(b1, s6, 256, w=1)
         d2 = self.decoder_block(d1, s5, 128, w=1)
         d3 = self.decoder_block(d2, s4, 64, w=1)
-        d4 = self.decoder_block(d3, s3, 32, w=1)
-        d5 = self.decoder_block(d4, s2, 16, w=1)
-        d6 = self.decoder_block(d5, s1, 4, w=1)
+        d4 = self.decoder_block(d3, s3, 32, w=0)
+        d5 = self.decoder_block(d4, s2, 16, w=0)
+        d6 = self.decoder_block(d5, s1, 4, w=0)
 
         logits = Conv2D(1, 1, padding="same")(d6)
 
@@ -868,6 +868,7 @@ def augment_image_and_mask(image: tf.Tensor, mask: tf.Tensor, seed: int = 42) ->
     - Adjust the brightness of the image.
     - Adjust the contrast of the image.
     - Rotate the image and mask.
+    - Zoom (scale) the image and mask.
     - Translate (shift) the image and mask.
 
     Args:
@@ -898,7 +899,18 @@ def augment_image_and_mask(image: tf.Tensor, mask: tf.Tensor, seed: int = 42) ->
         image = tfa.image.rotate(image, angle, fill_mode='nearest')
         mask = tfa.image.rotate(mask, angle, fill_mode='nearest')
     
-    # TODO: Add random zoom (scaling)
+    # Random zoom (scaling)
+    if tf.random.uniform((), seed=seed + 5) > 0.5:
+        zoom_factor = tf.random.uniform((), minval=1.0, maxval=1.2)  # Zoom in up to 20%
+        img_shape = tf.shape(image)
+        new_height = tf.cast(tf.cast(img_shape[0], tf.float32) / zoom_factor, tf.int32)
+        new_width = tf.cast(tf.cast(img_shape[1], tf.float32) / zoom_factor, tf.int32)
+        
+        image = tf.image.resize_with_crop_or_pad(image, new_height, new_width)
+        mask = tf.image.resize_with_crop_or_pad(mask, new_height, new_width)
+        
+        image = tf.image.resize(image, [img_shape[0], img_shape[1]])
+        mask = tf.image.resize(mask, [img_shape[0], img_shape[1]], method=tf.image.ResizeMethod.NEAREST_NEIGHBOR)
     
     # Random translation (shifting)
     if tf.random.uniform((), seed=seed + 6) > 0.5:
@@ -928,18 +940,19 @@ def load_image_and_mask(image_file: tf.Tensor, mask_file: tf.Tensor, threshold: 
     """
     image = tf.io.read_file(image_file)
     image = tf.image.decode_png(image, channels=3)
-    image = tf.image.resize(image, (1024, 512))
     image = tf.cast(image, tf.float32) / 255.0
 
     mask = tf.io.read_file(mask_file)
     mask = tf.image.decode_png(mask, channels=1)
-    mask = tf.image.resize(mask, (1024, 512))
     mask = tf.cast(mask, tf.float32) / 255.0
     if threshold:
         mask = tf.cast(mask > threshold, tf.uint8)
 
     if augment:
         image, mask = augment_image_and_mask(image, mask)
+
+    image = tf.image.resize(image, (1024, 512))
+    mask = tf.image.resize(mask, (1024, 512))
 
     return image, mask
 
@@ -1034,87 +1047,88 @@ if __name__ == "__main__":
     patience = 5
     first_decay_steps = 1530
     alpha_combined_loss = 0.9
-    modell_size = 'big'  # 'big' seems to be a good value
-    alpha_tversky_loss = 0.3  # 0.5 seems to be a good value
+    modell_size_list = ['big', 'medium', 'small']
+    alpha_tversky_loss = 0.3
     temperature = 2
     epoch = 30
     dropout = 0.2  # encoder and decoder dropout
-
-    # should try different iteration values for the dilated convolutions, eg 3, 4
     # should try different values for the temperature, eg 0.75 softer value may be better with a lower temperature
-    soft_value_list = [
-        (0.5, 0.25)
+    dataset_list = [
+        (0.5, 0.25, 3, ''),
+        (0.5, 0.25, 3, '_v2')
     ]
 
-    for soft_value, softer_value in soft_value_list:
-        train_image_dir = f"{root_folder}\\dataset_soft\\train\\samples_wo_gel"
-        train_mask_dir = f"{root_folder}\\dataset_soft\\train\\softer_annots_{soft_value}_{softer_value}"
+    for modell_size in modell_size_list:
+        for soft_value, softer_value, kernel_size, suffix in dataset_list:
 
-        test_image_dir = f"{root_folder}\\dataset_soft\\test\\samples"
-        test_mask_dir = f"{root_folder}\\dataset_soft\\test\\softer_annots_{soft_value}_{softer_value}"
+            train_image_dir = f"{root_folder}\\dataset_soft\\train\\samples_wo_gel"
+            train_mask_dir = f"{root_folder}\\dataset_soft\\train\\softer_annots_{soft_value}_{softer_value}_{kernel_size}{suffix}"
 
-        train_dataset_parameters = DatasetParameters(
-            name='train',
-            image_dir=train_image_dir,
-            mask_dir=train_mask_dir,
-            batch_size=batch_size,
-            shuffle=True,
-            train_ratio=0.8,
-            validation_ratio=0.2
-        )
-        train_dataset, validation_dataset = create_dataset(train_dataset_parameters)
+            test_image_dir = f"{root_folder}\\dataset_soft\\test\\samples"
+            test_mask_dir = f"{root_folder}\\dataset_soft\\test\\softer_annots_{soft_value}_{softer_value}_{kernel_size}{suffix}"
 
-        test_dataset_parameters = DatasetParameters('test', test_image_dir, test_mask_dir, batch_size, threshold=0.95)
-        test_dataset, _ = create_dataset(test_dataset_parameters)
-
-        current_time = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
-        destination_dir = f"train_{current_time}"
-        os.makedirs(destination_dir, exist_ok=True)
-        log_file = os.path.join(destination_dir, 'log.txt')
-        train_dataset_parameters.save_log(destination_dir)
-        test_dataset_parameters.save_log(destination_dir)
-
-        parameters = ModelParameters()
-        parameters.batch_size = batch_size
-        parameters.epochs = epoch
-        parameters.patience = patience
-        parameters.decay_steps = first_decay_steps
-        parameters.model_size = modell_size
-        parameters.conv_dropout = dropout
-        parameters.threshold = threshold
-        parameters.alpha_combined_loss = alpha_combined_loss
-        parameters.alpha_tversky_loss = alpha_tversky_loss
-        parameters.temperature = temperature
-
-        parameters.scheduler = tf.keras.optimizers.schedules.CosineDecay(
-            parameters.initial_learning_rate,
-            decay_steps=parameters.decay_steps,
-            alpha=parameters.minimum_learning_rate
-        )  
-
-        try:
-            unet_model = UNetModel(parameters)
-            history = unet_model.train(train_dataset, validation_dataset, test_dataset, destination_dir)
-            test_sensitivity, test_iou = evaluate_on_test_data(unet_model.model, test_dataset, threshold)
-
-            K.clear_session()
-
-            predict_and_save(
-                os.path.join(destination_dir, 'best_model'),
-                test_dataset,
-                os.path.join(destination_dir, 'predictions'),
-                [0.3, 0.6, 0.9]  # also update in set_callbacks()
+            train_dataset_parameters = DatasetParameters(
+                name='train',
+                image_dir=train_image_dir,
+                mask_dir=train_mask_dir,
+                batch_size=batch_size,
+                shuffle=True,
+                train_ratio=0.8,
+                validation_ratio=0.2
             )
-            print(f"Overlayed predictions saved to {os.path.join(destination_dir, 'predictions')}")
+            train_dataset, validation_dataset = create_dataset(train_dataset_parameters)
 
-            if test_sensitivity > max_sensitivity:
-                best_sensitivity = test_sensitivity
-                best_iou = test_iou
-                best_model = destination_dir
+            test_dataset_parameters = DatasetParameters('test', test_image_dir, test_mask_dir, batch_size, threshold=0.95)
+            test_dataset, _ = create_dataset(test_dataset_parameters)
 
-        except Exception as e:
-            with open(log_file, 'a') as log:
-                log.write(f"Error message: {str(e)}\n")
-            print(f"Error occurred. Logged and continuing after a short delay.")
+            current_time = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
+            destination_dir = f"train_{current_time}"
+            os.makedirs(destination_dir, exist_ok=True)
+            log_file = os.path.join(destination_dir, 'log.txt')
+            train_dataset_parameters.save_log(destination_dir)
+            test_dataset_parameters.save_log(destination_dir)
+
+            parameters = ModelParameters()
+            parameters.batch_size = batch_size
+            parameters.epochs = epoch
+            parameters.patience = patience
+            parameters.decay_steps = first_decay_steps
+            parameters.model_size = modell_size
+            parameters.conv_dropout = dropout
+            parameters.threshold = threshold
+            parameters.alpha_combined_loss = alpha_combined_loss
+            parameters.alpha_tversky_loss = alpha_tversky_loss
+            parameters.temperature = temperature
+
+            parameters.scheduler = tf.keras.optimizers.schedules.CosineDecay(
+                parameters.initial_learning_rate,
+                decay_steps=parameters.decay_steps,
+                alpha=parameters.minimum_learning_rate
+            )  
+
+            try:
+                unet_model = UNetModel(parameters)
+                history = unet_model.train(train_dataset, validation_dataset, test_dataset, destination_dir)
+                test_sensitivity, test_iou = evaluate_on_test_data(unet_model.model, test_dataset, threshold)
+
+                K.clear_session()
+
+                predict_and_save(
+                    os.path.join(destination_dir, 'best_model'),
+                    test_dataset,
+                    os.path.join(destination_dir, 'predictions'),
+                    [0.3, 0.6, 0.9]  # also update in set_callbacks()
+                )
+                print(f"Overlayed predictions saved to {os.path.join(destination_dir, 'predictions')}")
+
+                if test_sensitivity > max_sensitivity:
+                    best_sensitivity = test_sensitivity
+                    best_iou = test_iou
+                    best_model = destination_dir
+
+            except Exception as e:
+                with open(log_file, 'a') as log:
+                    log.write(f"Error message: {str(e)}\n")
+                print(f"Error occurred. Logged and continuing after a short delay.")
 
     print(f'Best model: {best_model}, Sensitivity: {best_sensitivity:.4f}, IoU: {best_iou:.4f}')
