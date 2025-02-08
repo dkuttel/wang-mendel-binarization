@@ -4,11 +4,12 @@ import numpy as np
 import tensorflow as tf
 import pickle
 import subprocess
-from train import create_dataset, DatasetParameters
 from tqdm import tqdm
 from typing import Generator
 from dataclasses import dataclass
 import time
+
+from train.train import create_dataset, DatasetParameters
 
 @dataclass
 class BatchData:
@@ -58,10 +59,11 @@ if __name__ == "__main__":
     output_dir = "uncertainty_outputs"
     os.makedirs(output_dir, exist_ok=True)
 
-    batch_size = 64
+    batch_size = 8
     mean_threshold = 0.4
     std_threshold = 1.0
     window_size = 10
+    use_fuzzy = True
 
     test_dataset_params = DatasetParameters(name='test',
                                             image_dir=test_image_dir,
@@ -91,7 +93,8 @@ if __name__ == "__main__":
                 "mean_threshold": mean_threshold,
                 "std_threshold": std_threshold,
                 "window_size": window_size,
-                "batch_id": batch_id
+                "batch_id": batch_id,
+                "use_fuzzy": use_fuzzy
             }, f)
 
         proc = subprocess.Popen([sys.executable, "visualize.py", pickle_filename])

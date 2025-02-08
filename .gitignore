@@ -1,4 +1,5 @@
-uncertainty_outputs/
+uncertainty_outputs*/
+dataset/
 
 # ---> Python
 # Byte-compiled / optimized / DLL files

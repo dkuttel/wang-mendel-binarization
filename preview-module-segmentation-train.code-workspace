@@ -1,0 +1,37 @@
+{
+	"folders": [
+		{
+			"path": "."
+		}
+	],
+	"settings": {
+        "workbench.tree.indent": 16,
+		"editor.rulers": [110],
+        "python.linting.enabled": true,
+        "python.terminal.activateEnvironment": true,
+        "search.exclude": {
+            "**/.pytest_cache": true,
+            "**/*_bak.py": true,
+            "*.egg-info": true,
+            "**/depr_*": true,
+            "poetry.lock": true,
+            // "**/pyproject.toml": true,
+            ".gitignore": true,
+            "**/*.code-workspace": true,
+            "**/.vscode": true,
+            "**/build": true,
+            "**/dist": true
+        },
+        "files.exclude": {
+            ".env": true, // hide virtual env
+            "**/.pytest_cache": true,
+            "**/__pycache__": true,
+            "**/*_bak*.py": true,
+            "**/.mypy_cache": true,
+            "**/build": true,
+            "**/dist": true,
+            "**/bin": true,
+            "**/obj": true,
+        }
+    }
+}

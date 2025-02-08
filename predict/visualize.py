@@ -5,39 +5,8 @@ import numpy as np
 import matplotlib.pyplot as plt
 import cv2
 
-def generate_mask_with_sliding_window(
-    mean_prediction: np.ndarray, 
-    std_prediction: np.ndarray, 
-    mean_threshold: float, 
-    std_threshold: float, 
-    window_size: int
-) -> np.ndarray:
-    """
-    Generates a binary mask using a sliding window approach based on mean and standard deviation thresholds.
-
-    Args:
-        mean_prediction (np.ndarray): 2D array of mean prediction values.
-        std_prediction (np.ndarray): 2D array of standard deviation prediction values.
-        mean_threshold (float): Threshold for the mean prediction values.
-        std_threshold (float): Threshold for the standard deviation prediction values.
-        window_size (int): Size of the sliding window.
-
-    Returns:
-        np.ndarray: Binary mask where pixels are set to 255 if the mean of the window exceeds the mean_threshold 
-                    and the standard deviation of the window is below the std_threshold, otherwise 0.
-    """
-    mask = np.zeros_like(mean_prediction, dtype=np.uint8)
-    half_window = window_size // 2
-
-    for i in range(half_window, mean_prediction.shape[0] - half_window):
-        for j in range(half_window, mean_prediction.shape[1] - half_window):
-            window_mean = mean_prediction[i-half_window:i+half_window+1, j-half_window:j+half_window+1]
-            window_std = std_prediction[i-half_window:i+half_window+1, j-half_window:j+half_window+1]
-
-            if np.mean(window_mean) > mean_threshold and np.mean(window_std) < std_threshold:
-                mask[i, j] = 255
-
-    return mask
+from wm.wm_utils import classify as classify_by_wm_method, load_sets_and_rules
+from predict.visualize_with_gpu import generate_mask_with_sliding_window_cupy
 
 class OverlayImage:
     """
@@ -122,6 +91,57 @@ class OverlayImage:
 
         return final_image
 
+
+def generate_mask_with_sliding_window(
+    mean_prediction: np.ndarray, 
+    std_prediction: np.ndarray, 
+    mean_threshold: float, 
+    std_threshold: float, 
+    window_size: int,
+    fuzzy_sets: list = None,
+    resolved_rules: dict = None
+) -> np.ndarray:
+    """
+    Generates a binary mask using a sliding window approach based on mean and standard deviation thresholds.
+
+    Args:
+        mean_prediction (np.ndarray): 2D array of mean prediction values.
+        std_prediction (np.ndarray): 2D array of standard deviation prediction values.
+        mean_threshold (float): Threshold for the mean prediction values.
+        std_threshold (float): Threshold for the standard deviation prediction values.
+        window_size (int): Size of the sliding window.
+        use_fuzzy (bool): Whether to use fuzzy logic for the mask generation.
+
+    Returns:
+        np.ndarray: Binary mask where pixels are set to 255 if the mean of the window exceeds the mean_threshold 
+                    and the standard deviation of the window is below the std_threshold, otherwise 0.
+    """
+    mask = np.zeros_like(mean_prediction, dtype=np.uint8)
+    half_window = window_size // 2
+
+    for i in range(half_window, mean_prediction.shape[0] - half_window):
+        for j in range(half_window, mean_prediction.shape[1] - half_window):
+            window_mean = mean_prediction[i-half_window:i+half_window+1, j-half_window:j+half_window+1]
+            window_std = std_prediction[i-half_window:i+half_window+1, j-half_window:j+half_window+1]
+
+            if fuzzy_sets is not None and resolved_rules is not None:
+                mask[i, j] = classify_by_wm_method([np.mean(window_mean), np.mean(window_std)], fuzzy_sets, resolved_rules)
+            else:
+                if np.mean(window_mean) > mean_threshold and np.mean(window_std) < std_threshold:
+                    mask[i, j] = 255
+
+    return mask
+
+
+def get_outline(im, mask, marker_color=[1, 0, 0], thickness=7):
+    thickness += (thickness + 1) % 2
+    se = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (thickness, thickness))
+    eroded_mask = cv2.erode(mask, se)
+    dilated_mask = cv2.dilate(mask, se)
+    im[eroded_mask != dilated_mask] = marker_color
+    return np.clip(im, 0, 1)
+
+
 def visualize_uncertainty(
     image: np.ndarray, 
     true_mask: np.ndarray, 
@@ -147,6 +167,7 @@ def visualize_uncertainty(
     """Save uncertainty heatmap over the image to a file."""
     plt.figure(figsize=(20, 7))
 
+    image = get_outline(image, true_mask)
     plt.subplot(1, 5, 1)
     plt.imshow(image)
     plt.axis("off")
@@ -186,15 +207,21 @@ if __name__ == "__main__":
     with open(pickle_file, "rb") as f:
         data = pickle.load(f)
 
+    if data["use_fuzzy"]:
+        fuzzy_sets, antecedent_matrix, consequent_array = load_sets_and_rules()
+
     batch_size = data["batch_images"].shape[0]
 
     for i in range(batch_size):
-        mask = generate_mask_with_sliding_window(
+        mask = generate_mask_with_sliding_window_cupy(
             data["mean_predictions"][i],
             data["std_predictions"][i],
-            data["mean_threshold"],
-            data["std_threshold"],
-            data["window_size"]
+            # data["mean_threshold"],
+            # data["std_threshold"],
+            data["window_size"],
+            fuzzy_sets if data["use_fuzzy"] else None,
+            antecedent_matrix if data["use_fuzzy"] else None,
+            antecedent_matrix if data["use_fuzzy"] else None
         )
 
         filename = f"uncertainty_{data['batch_id']}_{i}.png"

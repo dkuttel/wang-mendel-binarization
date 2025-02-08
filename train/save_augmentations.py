@@ -1,7 +1,7 @@
 import os
 import tensorflow as tf
 from matplotlib import pyplot as plt
-from train import DatasetParameters, create_dataset, augment_image_and_mask
+from train.train import DatasetParameters, create_dataset, augment_image_and_mask
 
 def save_augmented_images(dataset: tf.data.Dataset, save_dir: str, num_images: int = 100):
     """

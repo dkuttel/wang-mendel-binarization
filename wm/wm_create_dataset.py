@@ -5,8 +5,8 @@ import matplotlib.pyplot as plt
 import tensorflow as tf
 from tqdm import tqdm
 
-from mc_dropout import mc_dropout_predictions
-from train import create_dataset, DatasetParameters
+from predict.predict_with_mc import mc_dropout_predictions
+from train.train import create_dataset, DatasetParameters
 import pickle
 
 def visualize_edge_mask(sample_img, edge_mask, outline_kernel, mask):
