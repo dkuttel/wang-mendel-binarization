@@ -94,11 +94,22 @@ def visualize_rule_network(rules):
     plt.show()
 
 
-def save_sets_and_rules(fuzzy_sets, rules, filename="preview_fuzzy_rules.pkl"):
-    with open(filename, "wb") as f:
-        pickle.dump({"fuzzy_sets": fuzzy_sets, "rules": rules}, f)
-    print("Model mentve:", filename)
+def save_sets_and_rules(fuzzy_sets: np.ndarray, fuzzy_rules: np.ndarray, filename="preview_fuzzy_rules.pkl"):
+    """
+    Save fuzzy sets and rules to a file.
 
+    Parameters:
+    fuzzy_sets (np.ndarray): The fuzzy sets to save.
+    fuzzy_rules (np.ndarray): The fuzzy rules to save.
+    filename (str): The filename to save the data to.
+    """
+    data = {
+        "fuzzy_sets": fuzzy_sets,
+        "fuzzy_rules": fuzzy_rules
+    }
+    with open(filename, "wb") as f:
+        pickle.dump(data, f)
+    print(f"Data saved to {filename}")
 
 def load_sets_and_rules(filename="preview_fuzzy_rules.pkl"):
     with open(filename, "rb") as f:

@@ -10,9 +10,10 @@ from preview_segmentation.wm.utils import (
 )
 
 if __name__ == '__main__':
-    preview_dataset = pickle.load(open(r'D:\repos\preview-module-segmentation-train\dataset\edge_dataset.pkl', 'rb'))
+    preview_dataset = pickle.load(open(r'D:\repos\preview-segmentation\dataset\edge_dataset.pkl', 'rb'))
     save_rules = True
     load_rules = False
+    test = True
 
     np.random.seed(42)
     np.random.shuffle(preview_dataset, )
@@ -34,21 +35,22 @@ if __name__ == '__main__':
         if save_rules:
             save_sets_and_rules(fuzzy_sets, resolved_rules)
 
-    y_pred_fuzzy = [classify(sample, fuzzy_sets, resolved_rules) for sample in X_test]
-    y_pred_argmax = [classify_by_threshold(sample, 0.9, 1) for sample in X_test]
+    if test:
+        y_pred_fuzzy = [classify(sample, fuzzy_sets, resolved_rules) for sample in X_test]
+        y_pred_argmax = [classify_by_threshold(sample, 0.9, 1) for sample in X_test]
 
-    print('### FUZZY ###')
-    print(classification_report(y_test, y_pred_fuzzy, target_names=class_names))
+        print('### FUZZY ###')
+        print(classification_report(y_test, y_pred_fuzzy, target_names=class_names))
 
-    print('### ARGMAX ###')
-    print(classification_report(y_test, y_pred_argmax, target_names=class_names))
-    # visualize_fuzzy_partitions(fuzzy_sets)
+        print('### ARGMAX ###')
+        print(classification_report(y_test, y_pred_argmax, target_names=class_names))
+        # visualize_fuzzy_partitions(fuzzy_sets)
 
-    for i in range(0):
-        sample = X_test[i]
-        activations = visualize_rule_activations(sample, fuzzy_sets, resolved_rules)
-        print(f"Top activated rules: {activations[:5]}")
+        for i in range(0):
+            sample = X_test[i]
+            activations = visualize_rule_activations(sample, fuzzy_sets, resolved_rules)
+            print(f"Top activated rules: {activations[:5]}")
 
-        visualize_class_decision(sample, fuzzy_sets, resolved_rules, class_names)
+            visualize_class_decision(sample, fuzzy_sets, resolved_rules, class_names)
 
-    # visualize_rule_network(resolved_rules)
+        # visualize_rule_network(resolved_rules)
