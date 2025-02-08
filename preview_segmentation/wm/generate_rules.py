@@ -3,11 +3,9 @@ import pickle
 from sklearn.model_selection import train_test_split
 from sklearn.metrics import classification_report
 
-from wm_visualizations import (
+from preview_segmentation.wm.utils import (
+    create_fuzzy_partitions, generate_rules, resolve_conflicts, classify, save_sets_and_rules, load_sets_and_rules,
     visualize_fuzzy_partitions, visualize_rule_activations, visualize_class_decision, visualize_rule_network
-)
-from wm_utils import (
-    create_fuzzy_partitions, generate_rules, resolve_conflicts, classify, save_sets_and_rules, load_sets_and_rules
 )
 
 def classify_by_threshold(sample, mean_threshold, std_threshold):

@@ -9,7 +9,7 @@ from typing import Generator
 from dataclasses import dataclass
 import time
 
-from train.train import create_dataset, DatasetParameters
+from preview_segmentation.train.main import create_dataset, DatasetParameters
 
 @dataclass
 class BatchData:

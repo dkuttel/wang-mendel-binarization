@@ -4,10 +4,10 @@ import numpy as np
 import matplotlib.pyplot as plt
 import tensorflow as tf
 from tqdm import tqdm
-
-from predict.predict_with_mc import mc_dropout_predictions
-from train.train import create_dataset, DatasetParameters
 import pickle
+
+from preview_segmentation.predict.main import mc_dropout_predictions
+from preview_segmentation.train.main import create_dataset, DatasetParameters
 
 def visualize_edge_mask(sample_img, edge_mask, outline_kernel, mask):
     # Compute edge outline
@@ -88,47 +88,48 @@ def create_edge_dataset(
 
     return edge_dataset
 
-# Example usage:
-samples_dir = r"D:\repos\preview-module-segmentation-train\dataset\samples"
-annots_dir = r"D:\repos\preview-module-segmentation-train\dataset\annots"
-output_dir = r"D:\repos\preview-module-segmentation-train\dataset\edge_masks"
-model_path = r"\\3dhistech.com\Files\Dev\IA\AI\PrivateStorage\users\dani\regular_segmentor\train_20250201-235917\best_model"
-model = tf.keras.models.load_model(model_path, compile=False)
-kernel_size = 70  # width of the edge band
-batch_size = 6
-window_size = 10
-visualize = False
+if __name__ == '__main__':
+    # Example usage:
+    samples_dir = r"D:\repos\preview-module-segmentation-train\dataset\samples"
+    annots_dir = r"D:\repos\preview-module-segmentation-train\dataset\annots"
+    output_dir = r"D:\repos\preview-module-segmentation-train\dataset\edge_masks"
+    model_path = r"\\3dhistech.com\Files\Dev\IA\AI\PrivateStorage\users\dani\regular_segmentor\train_20250201-235917\best_model"
+    model = tf.keras.models.load_model(model_path, compile=False)
+    kernel_size = 70  # width of the edge band
+    batch_size = 6
+    window_size = 10
+    visualize = False
 
-dataset_params = DatasetParameters(
-    name='test',
-    image_dir=samples_dir,
-    mask_dir=annots_dir,
-    batch_size=batch_size,
-    threshold=0.4
-)
-dataset, _ = create_dataset(dataset_params)
+    dataset_params = DatasetParameters(
+        name='test',
+        image_dir=samples_dir,
+        mask_dir=annots_dir,
+        batch_size=batch_size,
+        threshold=0.4
+    )
+    dataset, _ = create_dataset(dataset_params)
 
-edge_dataset = []
-id = 0
-for batch_data in tqdm(mc_dropout_predictions(model, dataset), total=1, desc="Making predictions"):
-    number_of_samples = len(batch_data.images)
-    print(f"Number of images in current batch: {number_of_samples}")
-    for i in range(number_of_samples):
-        mean_prediction = batch_data.mean_predictions[i]
-        std_prediction = batch_data.std_predictions[i]
-        true_mask = batch_data.true_masks[i]
-        image = batch_data.images[i]
+    edge_dataset = []
+    id = 0
+    for batch_data in tqdm(mc_dropout_predictions(model, dataset), total=1, desc="Making predictions"):
+        number_of_samples = len(batch_data.images)
+        print(f"Number of images in current batch: {number_of_samples}")
+        for i in range(number_of_samples):
+            mean_prediction = batch_data.mean_predictions[i]
+            std_prediction = batch_data.std_predictions[i]
+            true_mask = batch_data.true_masks[i]
+            image = batch_data.images[i]
 
-        edge_mask_coords = get_edge_mask_coords(id, image, true_mask, output_dir, kernel_size, visualize)
-        id += 1
+            edge_mask_coords = get_edge_mask_coords(id, image, true_mask, output_dir, kernel_size, visualize)
+            id += 1
 
-        print(f"Number of coordinates in current edge mask: {len(edge_mask_coords)}")
+            print(f"Number of coordinates in current edge mask: {len(edge_mask_coords)}")
 
-        edge_dataset += create_edge_dataset(mean_prediction, std_prediction, true_mask, edge_mask_coords, window_size)
+            edge_dataset += create_edge_dataset(mean_prediction, std_prediction, true_mask, edge_mask_coords, window_size)
 
-output_file = os.path.join(output_dir, 'edge_dataset.pkl')
-with open(output_file, 'wb') as f:
-    pickle.dump(edge_dataset, f)
+    output_file = os.path.join(output_dir, 'edge_dataset.pkl')
+    with open(output_file, 'wb') as f:
+        pickle.dump(edge_dataset, f)
 
-print(f"Edge dataset saved to {output_file}")
-print(f"Number of samples: {len(edge_dataset)}")
+    print(f"Edge dataset saved to {output_file}")
+    print(f"Number of samples: {len(edge_dataset)}")

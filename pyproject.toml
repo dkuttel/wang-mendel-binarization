@@ -1,0 +1,23 @@
+[tool.poetry]
+name = "preview-segmentation"
+version = "0.1.0"
+description = ""
+authors = ["Dániel Küttel <daniel.kuttel@stud.uni-obuda.hu>"]
+
+[tool.poetry.dependencies]
+python = "3.10.11"
+matplotlib = "3.10.0"
+networkx = "3.4.2"
+numpy = "1.26.4"
+opencv-python-headless = "4.10.0.84"
+scikit-fuzzy = "0.5.0"
+scikit-learn = "1.6.1"
+scipy = "1.15.1"
+tensorflow-io-gcs-filesystem = "0.27.0"
+tensorflow = "2.10.1"
+tensorflow-addons = "0.22.0"
+tqdm = "4.67.1"
+
+[build-system]
+requires = ["poetry-core>=1.0.0"]
+build-backend = "poetry.core.masonry.api"
