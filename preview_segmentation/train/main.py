@@ -61,7 +61,7 @@ class OverlayImage:
 
     def create_image(self):
         fig, axes = plt.subplots(1, len(self.threshold_list) + 1, figsize=(5 * len(self.threshold_list) + 1, 8))
-        axes[0].imshow(self.image)         
+        axes[0].imshow(self.image)
 
         for ax, t in zip(axes[1:], self.threshold_list):
             binarized_prediction = self.binarize(self.prediction, t)
@@ -71,7 +71,7 @@ class OverlayImage:
             ax.imshow(final_image)
             ax.set_title(f'Threshold: {t}')
             ax.axis('off')
-        
+
         plt.tight_layout()
 
         return fig
@@ -97,7 +97,7 @@ class VisualizeSegmentationCallback(tf.keras.callbacks.Callback):
     def on_epoch_end(self, epoch: int, logs: dict = None) -> None:
         images = []
         masks = []
-        
+
         for x_batch, y_batch in self.val_data:
             for x, y in zip(x_batch, y_batch):
                 images.append(x.numpy())
@@ -110,17 +110,17 @@ class VisualizeSegmentationCallback(tf.keras.callbacks.Callback):
         images_array = np.array(images)
         preds = self.model.predict(images_array, verbose=0)
         fig, axs = plt.subplots(self.num_images, 3, figsize=(10, 3*self.num_images))
-        
+
         for i in range(self.num_images):
             ax = axs[i, 0]
             img = images[i]
             if img.shape[-1] == 3:
-                ax.imshow((img*255).astype(np.uint8)) 
+                ax.imshow((img*255).astype(np.uint8))
             else:
                 ax.imshow(img[..., 0], cmap='gray')
             ax.set_title("Input Image")
             ax.axis("off")
-            
+
             ax = axs[i, 1]
             gt_mask = masks[i]
             if gt_mask.shape[-1] == 1:
@@ -242,7 +242,7 @@ class GroupNormalization(layers.Layer):
         x = tf.reshape(x, [N, H, W, C])
 
         return x * self.gamma + self.beta
-    
+
     def get_config(self):
         """
         Returns the configuration of the GroupNormalization layer.
@@ -458,7 +458,7 @@ class UNetModel:
         x = concatenate([x, skip_features], axis=3)
         x = self.conv_block(x, num_filters, w)
         return x
-    
+
     def build_unet_small(self) -> Model:
         """
         Builds a U-Net model for image segmentation.
@@ -612,7 +612,7 @@ class UNetModel:
         tversky = self.tversky_loss(y_true, y_pred)
         bce = tf.keras.losses.binary_crossentropy(y_true, y_pred)
         return self.alpha_combined_loss * tversky + (1 - self.alpha_combined_loss) * bce
-    
+
     def set_callbacks(self, destination_dir: str, validation_dataset: tf.data.Dataset, test_dataset: tf.data.Dataset) -> list[Callback]:
         """
         Sets up and returns a list of Keras callbacks for model training.
@@ -675,7 +675,7 @@ class UNetModel:
         """
         with open(os.path.join(destination_dir, 'model_summary.txt'), 'w') as f:
             self.model.summary(print_fn=lambda x: f.write(x + '\n'))
-    
+
     @staticmethod
     def sensitivity(y_true: tf.Tensor, y_pred: tf.Tensor, threshold: float = 0.5) -> tf.Tensor:
         """
@@ -878,7 +878,7 @@ def augment_image_and_mask(image: tf.Tensor, mask: tf.Tensor, seed: int = 42) ->
     Returns:
         tuple[tf.Tensor, tf.Tensor]: The augmented image and mask tensors.
     """
-    
+
     # Random flips
     if tf.random.uniform((), seed=seed) > 0.5:
         image = tf.image.flip_left_right(image)
@@ -886,41 +886,41 @@ def augment_image_and_mask(image: tf.Tensor, mask: tf.Tensor, seed: int = 42) ->
     if tf.random.uniform((), seed=seed + 1) > 0.5:
         image = tf.image.flip_up_down(image)
         mask = tf.image.flip_up_down(mask)
-    
+
     # Brightness and contrast adjustments
     if tf.random.uniform((), seed=seed + 2) > 0.5:
         image = tf.image.adjust_brightness(image, 0.1)
     if tf.random.uniform((), seed=seed + 3) > 0.5:
         image = tf.image.adjust_contrast(image, 1.2)
-    
+
     # Random rotation (by ±15 degrees)
     if tf.random.uniform((), seed=seed + 4) > 0.5:
         angle = tf.random.uniform((), minval=-15, maxval=15) * (3.1415927 / 180.0)
         image = tfa.image.rotate(image, angle, fill_mode='nearest')
         mask = tfa.image.rotate(mask, angle, fill_mode='nearest')
-    
+
     # Random zoom (scaling)
     if tf.random.uniform((), seed=seed + 5) > 0.5:
         zoom_factor = tf.random.uniform((), minval=1.0, maxval=1.2)  # Zoom in up to 20%
         img_shape = tf.shape(image)
         new_height = tf.cast(tf.cast(img_shape[0], tf.float32) / zoom_factor, tf.int32)
         new_width = tf.cast(tf.cast(img_shape[1], tf.float32) / zoom_factor, tf.int32)
-        
+
         image = tf.image.resize_with_crop_or_pad(image, new_height, new_width)
         mask = tf.image.resize_with_crop_or_pad(mask, new_height, new_width)
-        
+
         image = tf.image.resize(image, [img_shape[0], img_shape[1]])
         mask = tf.image.resize(mask, [img_shape[0], img_shape[1]], method=tf.image.ResizeMethod.NEAREST_NEIGHBOR)
-    
+
     # Random translation (shifting)
     if tf.random.uniform((), seed=seed + 6) > 0.5:
         tx = tf.random.uniform((), minval=-10, maxval=10)
         ty = tf.random.uniform((), minval=-10, maxval=10)
         image = tfa.image.translate(image, [tx, ty], fill_mode='nearest')
         mask = tfa.image.translate(mask, [tx, ty], fill_mode='nearest')
-    
+
     image = tf.clip_by_value(image, 0.0, 1.0)
-    
+
     return image, mask
 
 def load_image_and_mask(image_file: tf.Tensor, mask_file: tf.Tensor, threshold: float = None, augment: bool = True) -> tuple[tf.Tensor, tf.Tensor]:
@@ -1025,7 +1025,7 @@ def predict_and_save(model_path: str, dataset: tf.data.Dataset, destination_dir:
         for image, gt_mask in zip(image_batch.numpy(), gt_mask_batch.numpy()):
             images.append(image)
             gt_masks.append(gt_mask)
-        
+
         prediction_batch = model.predict(image_batch)
         for prediction in prediction_batch:
             predictions.append(prediction)
@@ -1104,7 +1104,7 @@ if __name__ == "__main__":
                 parameters.initial_learning_rate,
                 decay_steps=parameters.decay_steps,
                 alpha=parameters.minimum_learning_rate
-            )  
+            )
 
             try:
                 unet_model = UNetModel(parameters)

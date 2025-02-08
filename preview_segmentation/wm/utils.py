@@ -1,8 +1,5 @@
 import numpy as np
 import skfuzzy as fuzz
-from sklearn.datasets import load_iris
-from sklearn.model_selection import train_test_split
-from sklearn.metrics import classification_report
 import pickle
 import matplotlib.pyplot as plt
 import networkx as nx
@@ -42,7 +39,7 @@ def visualize_rule_activations(sample, fuzzy_sets, rules):
             memberships = fuzz.interp_membership(np.linspace(0, 1, len(fuzzy_sets[i][0])), fuzzy_sets[i][antecedent[i]], feature)
             activation *= memberships
         activations.append((activation, consequent))
-    
+
     activations = sorted(activations, key=lambda x: x[0], reverse=True)
     plt.figure(figsize=(10, 6))
     plt.bar(range(len(activations)), [a[0] for a in activations])
@@ -70,7 +67,7 @@ def visualize_class_decision(sample, fuzzy_sets, rules, class_names):
             memberships = fuzz.interp_membership(np.linspace(0, 1, len(fuzzy_sets[i][0])), fuzzy_sets[i][antecedent[i]], feature)
             activation *= memberships
         class_activations[class_names[consequent]] += activation
-    
+
     plt.figure(figsize=(10, 6))
     plt.bar(class_activations.keys(), class_activations.values())
     plt.title("Class Activations")
@@ -89,7 +86,7 @@ def visualize_rule_network(rules):
     for antecedent, consequent in rules.items():
         antecedent_str = " AND ".join([f"A{i}={val}" for i, val in enumerate(antecedent)])
         G.add_edge(antecedent_str, f"Class {consequent}")
-    
+
     plt.figure(figsize=(12, 8))
     pos = nx.spring_layout(G)
     nx.draw(G, pos, with_labels=True, node_size=3000, font_size=10, font_color='black', node_color='lightblue')
@@ -204,6 +201,8 @@ def resolve_conflicts(rules):
 
     return resolved_rules
 
+def classify_by_threshold(sample, mean_threshold, std_threshold):
+    return int(sample[0] > mean_threshold and sample[1] < std_threshold)
 
 def classify_argmax(sample):
     """
@@ -262,51 +261,3 @@ def classify_(sample: list[float], fuzzy_sets: list[list[np.ndarray]], rules: di
             activation *= memberships
         activations.append((activation, consequent))
     return max(activations, key=lambda x: x[0])[1]
-
-if __name__ == '__main__':
-    # 1. Adat betöltése
-    if False:
-        iris = load_iris()
-        X = iris.data
-        y = iris.target
-        class_names = iris.target_names
-    else:
-        preview = np.load('validation_dataset.npy', allow_pickle=True)
-        np.random.seed(42)
-        np.random.shuffle(preview, )
-        X = np.asarray([x[0] for x in preview])
-        y = np.asarray([x[1] for x in preview])
-        class_names = np.asarray(['cytology', 'needle', 'regular', 'smear'])
-
-    # Bemeneti adatok normalizálása
-    X = (X - X.min(axis=0)) / (X.max(axis=0) - X.min(axis=0))
-
-    # Adatok szétválasztása
-    X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.3, random_state=42)
-
-    # Tesztelés
-    fuzzy_sets = create_fuzzy_partitions(X_train)
-    rules = generate_rules(X_train, y_train, fuzzy_sets)
-    resolved_rules = resolve_conflicts(rules)
-    y_pred_fuzzy = [classify(sample, fuzzy_sets, resolved_rules) for sample in X_test]
-    y_pred_argmax = [classify_argmax(sample) for sample in X_test]
-
-    # Eredmények kiértékelése
-    print('### FUZZY ###')
-    print(classification_report(y_test, y_pred_fuzzy, target_names=class_names))
-
-    print('### ARGMAX ###')
-    print(classification_report(y_test, y_pred_argmax, target_names=class_names))
-    # visualize_fuzzy_partitions(fuzzy_sets)
-
-    # Vizualizáció egy mintára
-    for i in range(0):
-        sample = X_test[i]
-        activations = visualize_rule_activations(sample, fuzzy_sets, resolved_rules)
-        print(f"Top activated rules: {activations[:5]}")
-
-        # Vizualizáció egy mintára
-        visualize_class_decision(sample, fuzzy_sets, resolved_rules, class_names)
-
-    # Vizualizáció a szabályhálózatról
-    # visualize_rule_network(resolved_rules)

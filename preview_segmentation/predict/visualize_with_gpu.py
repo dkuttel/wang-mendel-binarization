@@ -1,13 +1,6 @@
 import numpy as np
 import skfuzzy as fuzz
 
-
-import numpy as np
-import skfuzzy as fuzz  # Fuzzy logikai számításokhoz
-
-import numpy as np
-import skfuzzy as fuzz
-
 def classify(sample: np.ndarray, fuzzy_sets_np: np.ndarray, antecedent_matrix: np.ndarray, consequent_array: np.ndarray) -> int:
     """
     Optimalizált fuzzy osztályozó NumPy tömbökkel.
@@ -22,7 +15,6 @@ def classify(sample: np.ndarray, fuzzy_sets_np: np.ndarray, antecedent_matrix: n
     - int: A legjobban aktivált osztály
     """
 
-    # Ellenőrzés: megfelelő bemeneti méretek
     assert sample.shape[0] == fuzzy_sets_np.shape[0] == antecedent_matrix.shape[1], \
         "A bemeneti minta, fuzzy halmazok és antecedens mátrix jellemzőszámának meg kell egyeznie!"
 
@@ -55,8 +47,6 @@ def classify(sample: np.ndarray, fuzzy_sets_np: np.ndarray, antecedent_matrix: n
     predicted_class = consequent_array[np.argmax(activations)]
 
     return predicted_class
-
-
 
 
 def generate_mask_with_sliding_window_cupy(

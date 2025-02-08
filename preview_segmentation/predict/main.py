@@ -82,7 +82,6 @@ if __name__ == "__main__":
 
     for batch_data in tqdm(mc_dropout_predictions(model, test_dataset), total=total_batches, desc="Making predictions"):
 
-        # Save batch data as a single pickle file
         pickle_filename = os.path.join(output_dir, f"batch_{batch_id}.pkl")
         with open(pickle_filename, "wb") as f:
             pickle.dump({
