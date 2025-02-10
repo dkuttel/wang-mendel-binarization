@@ -6,10 +6,25 @@ import tensorflow as tf
 from tqdm import tqdm
 import pickle
 
-from preview_segmentation.predict.main import mc_dropout_predictions
+from preview_segmentation.mc_predict.main import mc_dropout_predictions
 from preview_segmentation.train.main import create_dataset, DatasetParameters
 
 def visualize_edge_mask(sample_img, edge_mask, outline_kernel, mask):
+    """
+    Visualize the edge mask overlay on a sample image.
+    This function computes the edge outline from the given edge mask using dilation and erosion,
+    converts the mask to a colored image with red edges, and displays the sample image alongside
+    the mask with edge overlay.
+
+    Parameters:
+    sample_img (numpy.ndarray): The sample image to be displayed.
+    edge_mask (numpy.ndarray): The binary edge mask.
+    outline_kernel (numpy.ndarray): The kernel used for dilation and erosion to compute the edge outline.
+    mask (numpy.ndarray): The binary mask to be converted to a colored image with edge overlay.
+
+    Returns:
+    None
+    """
     # Compute edge outline
     dilated_edge = cv2.dilate(edge_mask, outline_kernel, iterations=1)
     eroded_edge = cv2.erode(edge_mask, outline_kernel, iterations=1)
@@ -68,19 +83,32 @@ def get_edge_mask_coords(id, image, true_mask, output_dir, kernel_size=5, visual
 def create_edge_dataset(
         mean_prediction: np.array, std_prediction: np.array, true_mask: np.array, coords: list, window_size: int
 ) -> list:
+    """
+    Calculate mean and standard deviation of the predictions in a window around the given coordinates.
+
+    Parameters:
+    mean_prediction (np.array): Array of mean predictions.
+    std_prediction (np.array): Array of standard deviation predictions.
+    true_mask (np.array): Array of true mask values.
+    coords (list): List of coordinates (tuples) to extract features from.
+    window_size (int): Size of the window to compute mean and std.
+
+    Returns:
+    list: A list of tuples, each containing mean, std, and true mask value for the given coordinates.
+    """
     edge_dataset = []
     half_window = window_size // 2
 
     for coord in coords:
         x, y = coord
 
-        # Határok kezelése
+        # Get window coordinates
         x_start = max(0, x - half_window)
         x_end = min(mean_prediction.shape[0], x + half_window + 1)
         y_start = max(0, y - half_window)
         y_end = min(mean_prediction.shape[1], y + half_window + 1)
 
-        # Részablak kivágása és átlagolás
+        # Compute mean and std in the window
         mean = np.mean(mean_prediction[x_start:x_end, y_start:y_end])
         std = np.mean(std_prediction[x_start:x_end, y_start:y_end])
 
@@ -90,15 +118,15 @@ def create_edge_dataset(
 
 if __name__ == '__main__':
     # Example usage:
-    samples_dir = r"D:\repos\preview-module-segmentation-train\dataset\samples"
-    annots_dir = r"D:\repos\preview-module-segmentation-train\dataset\annots"
-    output_dir = r"D:\repos\preview-module-segmentation-train\dataset\edge_masks"
+    samples_dir = r"D:\repos\preview-segmentation\dataset\samples"
+    annots_dir = r"D:\repos\preview-segmentation\dataset\annots"
+    output_dir = r"D:\repos\preview-segmentation\dataset\edge_masks"
     model_path = r"\\3dhistech.com\Files\Dev\IA\AI\PrivateStorage\users\dani\regular_segmentor\train_20250201-235917\best_model"
     model = tf.keras.models.load_model(model_path, compile=False)
     kernel_size = 70  # width of the edge band
     batch_size = 6
     window_size = 10
-    visualize = False
+    visualize = True
 
     dataset_params = DatasetParameters(
         name='test',

@@ -33,8 +33,8 @@ def mc_dropout_predictions(
         Generator[BatchData, None, None]: A generator yielding BatchData objects containing:
             - images (np.ndarray): The batch of input images.
             - true_masks (np.ndarray): The batch of true masks.
-            - mean_prediction (np.ndarray): The mean prediction over the Monte Carlo samples.
-            - std_prediction (np.ndarray): The standard deviation of the predictions over the Monte Carlo samples.
+            - mean_predictions (np.ndarray): The mean prediction over the Monte Carlo samples.
+            - std_predictions (np.ndarray): The standard deviation of the predictions over the Monte Carlo samples.
     """
     for batch_images, batch_true_masks in dataset:
         batch_preds = []
@@ -43,14 +43,14 @@ def mc_dropout_predictions(
             batch_preds.append(preds)
 
         batch_preds = np.stack(batch_preds)  # Shape: (num_samples, batch_size, height, width, channels)
-        mean_prediction = np.mean(batch_preds, axis=0)
-        std_prediction = np.std(batch_preds, axis=0)
+        mean_predictions = np.mean(batch_preds, axis=0)  # Shape: (batch_size, height, width, channels)
+        std_predictions = np.std(batch_preds, axis=0)  # Shape: (batch_size, height, width, channels)
 
         if normalize:
-            mean_prediction = (mean_prediction - np.min(mean_prediction)) / (np.max(mean_prediction) - np.min(mean_prediction))
-            std_prediction = (std_prediction - np.min(std_prediction)) / (np.max(std_prediction) - np.min(std_prediction))
+            mean_predictions = (mean_predictions - np.min(mean_predictions)) / (np.max(mean_predictions) - np.min(mean_predictions))
+            std_predictions = (std_predictions - np.min(std_predictions)) / (np.max(std_predictions) - np.min(std_predictions))
 
-        yield BatchData(batch_images.numpy(), batch_true_masks.numpy(), mean_prediction, std_prediction)
+        yield BatchData(batch_images.numpy(), batch_true_masks.numpy(), mean_predictions, std_predictions)
 
 if __name__ == "__main__":
     model_path = r"\\3dhistech.com\Files\Dev\IA\AI\PrivateStorage\users\dani\regular_segmentor\train_20250201-235917\best_model"

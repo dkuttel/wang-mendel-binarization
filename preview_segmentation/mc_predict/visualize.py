@@ -6,7 +6,7 @@ import matplotlib.pyplot as plt
 import cv2
 
 from preview_segmentation.wm.utils import classify as classify_by_wm_method, load_sets_and_rules
-from preview_segmentation.predict.visualize_with_gpu import generate_mask_with_sliding_window_cupy
+from preview_segmentation.mc_predict.visualize_with_gpu import generate_mask_with_sliding_window_cupy
 
 class OverlayImage:
     """
@@ -208,7 +208,8 @@ if __name__ == "__main__":
         data = pickle.load(f)
 
     if data["use_fuzzy"]:
-        fuzzy_sets, antecedent_matrix, consequent_array = load_sets_and_rules()
+        fuzzy_sets, fuzzy_rules = load_sets_and_rules()
+        antecedent_matrix, consequent_array = fuzzy_rules[:, :-1], fuzzy_rules[:, -1]
 
     batch_size = data["batch_images"].shape[0]
 
