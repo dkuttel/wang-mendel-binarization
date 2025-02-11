@@ -9,11 +9,28 @@ from preview_segmentation.wm.utils import (
     classify_by_threshold
 )
 
+def wang_mendel(X_train, y_train):
+    """
+    Applies the Wang-Mendel algorithm to generate fuzzy rules from training data.
+
+    Parameters:
+    X_train (array-like): The input features for training.
+    y_train (array-like): The target values for training.
+
+    Returns:
+    tuple: A tuple containing:
+        - fuzzy_sets (list): The generated fuzzy sets for the input features.
+        - resolved_rules (list): The generated fuzzy rules after resolving conflicts.
+    """
+    fuzzy_sets = create_fuzzy_partitions(X_train)
+    rules = generate_rules(X_train, y_train, fuzzy_sets)
+    resolved_rules = resolve_conflicts(rules)
+
+    return fuzzy_sets, resolved_rules
+
 if __name__ == '__main__':
     preview_dataset = pickle.load(open(r'D:\repos\preview-segmentation\dataset\edge_dataset.pkl', 'rb'))
-    save_rules = True
-    load_rules = False
-    test = True
+    evaluate = True
 
     np.random.seed(42)
     np.random.shuffle(preview_dataset, )
@@ -25,17 +42,11 @@ if __name__ == '__main__':
 
     X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.3, random_state=42)
 
-    if load_rules:
-        fuzzy_sets, resolved_rules = load_sets_and_rules()
-    else:
-        fuzzy_sets = create_fuzzy_partitions(X_train)
-        rules = generate_rules(X_train, y_train, fuzzy_sets)
-        resolved_rules = resolve_conflicts(rules)
+    fuzzy_sets, resolved_rules = wang_mendel(X_train, y_train)
 
-        if save_rules:
-            save_sets_and_rules(fuzzy_sets, resolved_rules)
+    save_sets_and_rules(fuzzy_sets, resolved_rules)
 
-    if test:
+    if evaluate:
         y_pred_fuzzy = [classify(sample, fuzzy_sets, resolved_rules) for sample in X_test]
         y_pred_argmax = [classify_by_threshold(sample, 0.9, 1) for sample in X_test]
 

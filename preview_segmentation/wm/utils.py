@@ -112,43 +112,82 @@ def save_sets_and_rules(fuzzy_sets: np.ndarray, fuzzy_rules: np.ndarray, filenam
     print(f"Data saved to {filename}")
 
 def load_sets_and_rules(filename="preview_fuzzy_rules.pkl"):
+    """
+    Load fuzzy sets and rules from a pickle file.
+
+    Args:
+        filename (str): The name of the pickle file to load. Defaults to "preview_fuzzy_rules.pkl".
+
+    Returns:
+        tuple: A tuple containing:
+            - fuzzy_sets (dict): The fuzzy sets loaded from the file.
+            - fuzzy_rules (numpy.ndarray): The fuzzy rules loaded from the file, with shape (N_rules, N_features + 1).
+              The last column (-1) represents the consequent.    """
     with open(filename, "rb") as f:
         data = pickle.load(f)
     print("Model betöltve:", filename)
-    # TODO: save preview_fuzzy_rules.pkl as pure numpy arrays
-    fuzzy_sets = np.stack([np.stack(feature_sets) for feature_sets in data["fuzzy_sets"]])
-    antecedent_matrix = np.array(list(data['rules'].keys()))  # (N_rules, N_features) méretű mátrix
-    consequent_array = np.array(list(data['rules'].values()))  # (N_rules,) méretű vektor
-    return fuzzy_sets, antecedent_matrix, consequent_array
+    fuzzy_sets = data["fuzzy_sets"]
+    fuzzy_rules = data["fuzzy_rules"]  # Shape: (N_rules, N_features + 1); -1: consequent
+    return fuzzy_sets, fuzzy_rules
 
 
 def create_fuzzy_partitions(data):
     """
-    Create fuzzy partitions for the input data using numpy arrays.
+    Create fuzzy partitions for the given data.
+    This function generates fuzzy sets for each feature in the input data.
+    Each fuzzy set is represented by a list of intervals that define the
+    membership functions for fuzzy logic.
 
     Parameters:
-    data (np.array): The input data.
+    data (numpy.ndarray): A 2D array where each column represents a feature.
 
     Returns:
-    np.array: A 3D numpy array containing fuzzy sets for each feature.
-              Shape: (num_features, num_sets, len(universe))
+    numpy.ndarray: A 3D array where each element is a list of intervals
+                   representing the fuzzy sets for each feature.
     """
+
     num_features = data.shape[1]
-    universe = np.linspace(0, 1, 5)
 
     fuzzy_sets = np.array([
         [
-            fuzz.trimf(universe, [-1, 0, 0.25]),
-            fuzz.trimf(universe, [0, 0.25, 0.5]),
-            fuzz.trimf(universe, [0.25, 0.5, 0.75]),
-            fuzz.trimf(universe, [0.5, 0.75, 1]),
-            fuzz.trimf(universe, [0.75, 1, 1.25])
+            [0, 0, 0.25],
+            [0, 0.25, 0.5],
+            [0.25, 0.5, 0.75],
+            [0.5, 0.75, 1],
+            [0.75, 1, 1]
         ]
         for _ in range(num_features)
     ])
 
     return fuzzy_sets
 
+
+def triangular_membership(x: np.ndarray | float, fuzzy_set: np.ndarray) -> np.ndarray:
+    """
+    Calculate the triangular membership value for a given input.
+    The triangular membership function is defined by three parameters (a, b, c)
+    which represent the lower limit, peak, and upper limit of the triangle, respectively.
+
+    Parameters:
+    x (np.ndarray | float): The input value(s) for which to calculate the membership value(s).
+    fuzzy_set (np.ndarray): The fuzzy set parameters (a, b, c) for the triangular membership function.
+
+    Returns:
+    np.ndarray: The membership value(s) for the input value(s).
+    """
+    try:
+        a, b, c = fuzzy_set[0], fuzzy_set[1], fuzzy_set[2]
+    except ValueError:
+        raise ValueError("Fuzzy set must have three values: a, b, and c.")
+
+    if b == a and c != b:
+        return np.maximum(0, (c - x) / (c - b))
+    elif b == c and a != b:
+        return np.maximum(0, (x - a) / (b - a))
+    elif a < b < c:
+        return np.maximum(0, np.minimum((x - a) / (b - a), (c - x) / (c - b)))
+    else:
+        raise ValueError("Invalid fuzzy set: a, b, and c must be distinct values.")
 
 def generate_rules(X, y, fs):
     """
@@ -166,9 +205,8 @@ def generate_rules(X, y, fs):
     num_samples, num_features = X.shape
     num_sets = fs.shape[1]
 
-    universe = np.linspace(0, 1, fs.shape[2])
     memberships = np.array([
-        [[fuzz.interp_membership(universe, fs[j, k], X[i, j]) for k in range(num_sets)]
+        [[triangular_membership(X[i, j], fs[j, k]) for k in range(num_sets)]
          for j in range(num_features)]
         for i in range(num_samples)
     ])  # Shape: (num_samples, num_features, num_sets)
@@ -179,8 +217,6 @@ def generate_rules(X, y, fs):
 
     return rules
 
-
-import numpy as np
 
 def resolve_conflicts(rules):
     """
@@ -239,18 +275,29 @@ def classify(sample: np.ndarray, fs: np.ndarray, rules: np.ndarray) -> int:
     Returns:
     int: Predicted class for the sample.
     """
+    mask = np.zeros_like((), dtype=int)
     antecedent_matrix = rules[:, :-1]
     consequent_array = rules[:, -1]
 
     memberships = np.array([
         [
-            fuzz.interp_membership(np.linspace(0, 1, len(fs[0, 0])), fs[i, antecedent[i]], sample[i])
-            for i in range(sample.shape[0])
+            triangular_membership(
+                sample[..., i],
+                fs[i, antecedent[i]]
+            )
+            for i in range(sample.shape[-1])
         ]
         for antecedent in antecedent_matrix
     ])
-    activations = np.prod(memberships, axis=1)
-    return consequent_array[np.argmax(activations)]
+
+    new_axes = list(range(memberships.ndim))[2:] + [0, 1]  # Move the first two axes to the end
+    memberships_transposed = np.transpose(memberships, new_axes)
+    activations = np.prod(memberships_transposed, axis=-1)  # Shape: (sample.shape, num_rules)
+
+    indices = np.argmax(activations, axis=-1)
+    mask = consequent_array[indices]  # (1024, 512) alakú lesz
+
+    return mask[..., np.newaxis]
 
 def classify_(sample: list[float], fuzzy_sets: list[list[np.ndarray]], rules: dict[tuple[int, ...], int]) -> int:
     """

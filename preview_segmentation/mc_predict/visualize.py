@@ -222,7 +222,7 @@ if __name__ == "__main__":
             data["window_size"],
             fuzzy_sets if data["use_fuzzy"] else None,
             antecedent_matrix if data["use_fuzzy"] else None,
-            antecedent_matrix if data["use_fuzzy"] else None
+            consequent_array if data["use_fuzzy"] else None
         )
 
         filename = f"uncertainty_{data['batch_id']}_{i}.png"
