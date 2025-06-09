@@ -161,10 +161,9 @@ def visualize_uncertainty(
     mask (ndarray): The binary mask.
     filename (str): The name of the file to save the visualization.
 
-    Returns:
-    None
+    Returns: None
     """
-    """Save uncertainty heatmap over the image to a file."""
+
     plt.figure(figsize=(20, 7))
 
     image = get_outline(image, true_mask)
