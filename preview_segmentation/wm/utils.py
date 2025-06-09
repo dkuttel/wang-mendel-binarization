@@ -3,6 +3,9 @@ import skfuzzy as fuzz
 import pickle
 import matplotlib.pyplot as plt
 import networkx as nx
+from copy import deepcopy
+import random
+from tqdm import trange
 
 def visualize_fuzzy_partitions(fuzzy_sets):
     """
@@ -122,7 +125,8 @@ def load_sets_and_rules(filename="preview_fuzzy_rules.pkl"):
         tuple: A tuple containing:
             - fuzzy_sets (dict): The fuzzy sets loaded from the file.
             - fuzzy_rules (numpy.ndarray): The fuzzy rules loaded from the file, with shape (N_rules, N_features + 1).
-              The last column (-1) represents the consequent.    """
+              The last column (-1) represents the consequent.
+    """
     with open(filename, "rb") as f:
         data = pickle.load(f)
     print("Model betöltve:", filename)
@@ -319,3 +323,131 @@ def classify_(sample: list[float], fuzzy_sets: list[list[np.ndarray]], rules: di
             activation *= memberships
         activations.append((activation, consequent))
     return max(activations, key=lambda x: x[0])[1]
+
+
+def generate_candidate_rules(X, y, fs):
+    """
+    Generate candidate rules (Wang-Mendel style).
+    """
+    return generate_rules(X, y, fs)
+
+
+def group_rules_by_antecedents(candidate_rules):
+    """
+    Group rules by their antecedent (input fuzzy combination).
+    Returns a dict: {antecedent_tuple: [list_of_possible_consequents]}
+    """
+    rule_dict = {}
+    for rule in candidate_rules:
+        antecedent = tuple(rule[:-1])
+        consequent = rule[-1]
+        if antecedent not in rule_dict:
+            rule_dict[antecedent] = []
+        rule_dict[antecedent].append(consequent)
+    return rule_dict
+
+
+def initialize_rule_combination(rule_groups):
+    """
+    Randomly choose one consequent per antecedent group.
+    """
+    return {
+        antecedent: random.choice(consequents)
+        for antecedent, consequents in rule_groups.items()
+    }
+
+
+def compute_mse(X, y, fs, rule_set):
+    """
+    Compute the mean squared error of a rule set.
+    """
+    predictions = []
+    for sample in X:
+        pred = classify_(sample, fs, rule_set)
+        predictions.append(pred)
+    predictions = np.array(predictions)
+    return np.mean((predictions - y) ** 2)
+
+
+def generate_neighbor(rule_set, rule_groups):
+    """
+    Generate a neighboring rule set by randomly changing one consequent.
+    """
+    new_rules = deepcopy(rule_set)
+    chosen_ant = random.choice(list(rule_groups.keys()))
+    current_cons = new_rules[chosen_ant]
+    alternatives = [c for c in rule_groups[chosen_ant] if c != current_cons]
+    if alternatives:
+        new_rules[chosen_ant] = random.choice(alternatives)
+    return new_rules
+
+
+def cor_wm(X, y, fs, max_iter=500, T_init=1.0, alpha=0.95):
+    """
+    COR-WM algorithm: Cooperative rule optimization based on Simulated Annealing.
+
+    Parameters:
+        X (np.ndarray): Input data.
+        y (np.ndarray): Labels.
+        fs (np.ndarray): Fuzzy sets.
+        max_iter (int): Max number of iterations.
+        T_init (float): Initial temperature.
+        alpha (float): Cooling rate.
+
+    Returns:
+        dict: Optimized fuzzy rule base (antecedent tuple -> consequent).
+    """
+    candidate_rules = generate_candidate_rules(X, y, fs)
+    rule_groups = group_rules_by_antecedents(candidate_rules)
+
+    current_solution = initialize_rule_combination(rule_groups)
+    current_cost = compute_mse(X, y, fs, current_solution)
+
+    best_solution = deepcopy(current_solution)
+    best_cost = current_cost
+
+    T = T_init
+    for iteration in trange(max_iter, desc="COR-WM Optimization"):
+        # TODO: Add early stopping condition based on cost improvement
+        neighbor = generate_neighbor(current_solution, rule_groups)
+        neighbor_cost = compute_mse(X, y, fs, neighbor)
+
+        if neighbor_cost < current_cost or random.random() < np.exp((current_cost - neighbor_cost) / T):
+            current_solution = neighbor
+            current_cost = neighbor_cost
+            if current_cost < best_cost:
+                best_solution = deepcopy(current_solution)
+                best_cost = current_cost
+
+        T *= alpha
+
+    return best_solution
+
+def classify_from_dict_rules(sample: list[float], fuzzy_sets: list[list[np.ndarray]], rules: dict[tuple[int, ...], int]) -> int:
+    """
+    Classify a sample using a fuzzy rule base represented as a dictionary.
+
+    Parameters:
+    sample (list of float): The input sample (normalized).
+    fuzzy_sets (list of list of np.array]): Fuzzy sets for each feature.
+    rules (dict): Dictionary of rules (antecedent tuple -> consequent class).
+
+    Returns:
+    int: Predicted class for the sample.
+    """
+    # TODO: Replace with numpy arrays for performance
+    activations = []
+
+    for antecedent, consequent in rules.items():
+        activation = 1.0
+        for i, feature_value in enumerate(sample):
+            fs = fuzzy_sets[i][antecedent[i]]
+            membership = fuzz.interp_membership(np.linspace(0, 1, len(fs)), fs, feature_value)
+            activation *= membership
+        activations.append((activation, consequent))
+
+    if not activations:
+        return 0  # fallback class if no rules match
+
+    best = max(activations, key=lambda x: x[0])
+    return best[1]

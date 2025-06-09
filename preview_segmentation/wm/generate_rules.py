@@ -4,10 +4,26 @@ from sklearn.model_selection import train_test_split
 from sklearn.metrics import classification_report
 
 from preview_segmentation.wm.utils import (
-    create_fuzzy_partitions, generate_rules, resolve_conflicts, classify, save_sets_and_rules, load_sets_and_rules,
+    create_fuzzy_partitions, generate_rules, resolve_conflicts, classify, save_sets_and_rules,
     visualize_fuzzy_partitions, visualize_rule_activations, visualize_class_decision, visualize_rule_network,
-    classify_by_threshold
+    classify_by_threshold, cor_wm, classify_from_dict_rules
 )
+
+def cor_wang_mendel(X_train, y_train):
+    """
+    Applies the COR-WM method to generate cooperative fuzzy rules using simulated annealing.
+
+    Parameters:
+    X_train (array-like): Input features.
+    y_train (array-like): Target values.
+
+    Returns:
+    tuple: fuzzy_sets (np.ndarray), rule_dict (dict)
+    """
+    fuzzy_sets = create_fuzzy_partitions(X_train)
+    rule_dict = cor_wm(X_train, y_train, fuzzy_sets)
+    return fuzzy_sets, rule_dict
+
 
 def wang_mendel(X_train, y_train):
     """
@@ -49,7 +65,9 @@ def run():
     """
     preview_dataset = pickle.load(open(r'D:\repos\preview-segmentation\dataset\edge_masks\edge_dataset_6.pkl', 'rb'))
     evaluate = True
+    save_sets_and_rules_flag = True
     mean_threshold, std_threshold = 0.3, 1
+    method = 'wm'
 
     np.random.seed(42)
     np.random.shuffle(preview_dataset, )
@@ -61,14 +79,25 @@ def run():
 
     X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.3, random_state=42)
 
-    fuzzy_sets, resolved_rules = wang_mendel(X_train, y_train)
+    if method == 'wm':
+        fuzzy_sets, resolved_rules = wang_mendel(X_train, y_train)
+    elif method == 'cor':
+        fuzzy_sets, resolved_rules = cor_wang_mendel(X_train, y_train)
+    else:
+        raise ValueError("Invalid method. Use 'wm' or 'cor'.")
 
     print(f'First five rules are: {resolved_rules[:5]}')
 
-    save_sets_and_rules(fuzzy_sets, resolved_rules)
+    if save_sets_and_rules_flag:
+        save_sets_and_rules(fuzzy_sets, resolved_rules)
 
     if evaluate:
-        y_pred_fuzzy = [classify(sample, fuzzy_sets, resolved_rules) for sample in X_test]
+        if method == 'wm':
+            y_pred_fuzzy = [classify(sample, fuzzy_sets, resolved_rules) for sample in X_test]
+        elif method == 'cor':
+            y_pred_fuzzy = [classify_from_dict_rules(sample, fuzzy_sets, resolved_rules) for sample in X_test]
+        else:
+            raise ValueError("Invalid method. Use 'wm' or 'cor'.")
 
         y_pred_argmax = [classify_by_threshold(sample, mean_threshold, std_threshold) for sample in X_test]
 
