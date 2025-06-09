@@ -8,6 +8,8 @@ from tqdm import tqdm
 from typing import Generator
 from dataclasses import dataclass
 import time
+import warnings
+warnings.simplefilter("ignore", category=FutureWarning)
 
 from preview_segmentation.train.main import create_dataset, DatasetParameters
 
