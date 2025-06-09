@@ -28,9 +28,28 @@ def wang_mendel(X_train, y_train):
 
     return fuzzy_sets, resolved_rules
 
-if __name__ == '__main__':
-    preview_dataset = pickle.load(open(r'D:\repos\preview-segmentation\dataset\edge_dataset.pkl', 'rb'))
+def run():
+    """
+    Executes the workflow for loading a preview dataset, normalizing features, splitting data,
+    generating fuzzy rules using the Wang-Mendel algorithm, saving the fuzzy sets and rules,
+    and evaluating classification performance.
+    Steps performed:
+    1. Loads a pickled dataset containing feature-label pairs.
+    2. Shuffles and normalizes the feature data.
+    3. Splits the data into training and test sets.
+    4. Generates fuzzy sets and rules from the training data using the Wang-Mendel algorithm.
+    5. Saves the generated fuzzy sets and rules.
+    6. If evaluation is enabled:
+        - Classifies the test set using both fuzzy inference and a threshold-based method.
+        - Prints classification reports for both methods.
+        - Visualizes fuzzy partitions.
+        - Optionally visualizes rule activations and class decisions for test samples.
+    Note:
+        - The dataset path and random seed are hardcoded.
+    """
+    preview_dataset = pickle.load(open(r'D:\repos\preview-segmentation\dataset\edge_masks\edge_dataset_6.pkl', 'rb'))
     evaluate = True
+    mean_threshold, std_threshold = 0.3, 1
 
     np.random.seed(42)
     np.random.shuffle(preview_dataset, )
@@ -44,18 +63,21 @@ if __name__ == '__main__':
 
     fuzzy_sets, resolved_rules = wang_mendel(X_train, y_train)
 
+    print(f'First five rules are: {resolved_rules[:5]}')
+
     save_sets_and_rules(fuzzy_sets, resolved_rules)
 
     if evaluate:
         y_pred_fuzzy = [classify(sample, fuzzy_sets, resolved_rules) for sample in X_test]
-        y_pred_argmax = [classify_by_threshold(sample, 0.9, 1) for sample in X_test]
+
+        y_pred_argmax = [classify_by_threshold(sample, mean_threshold, std_threshold) for sample in X_test]
 
         print('### FUZZY ###')
         print(classification_report(y_test, y_pred_fuzzy, target_names=class_names))
 
         print('### ARGMAX ###')
         print(classification_report(y_test, y_pred_argmax, target_names=class_names))
-        # visualize_fuzzy_partitions(fuzzy_sets)
+        visualize_fuzzy_partitions(fuzzy_sets)
 
         for i in range(0):
             sample = X_test[i]
@@ -65,3 +87,6 @@ if __name__ == '__main__':
             visualize_class_decision(sample, fuzzy_sets, resolved_rules, class_names)
 
         # visualize_rule_network(resolved_rules)
+
+if __name__ == '__main__':
+    run()

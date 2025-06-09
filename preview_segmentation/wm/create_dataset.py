@@ -6,7 +6,7 @@ import tensorflow as tf
 from tqdm import tqdm
 import pickle
 
-from preview_segmentation.mc_predict.main import mc_dropout_predictions
+from preview_segmentation.predict.main import mc_dropout_predictions
 from preview_segmentation.train.main import create_dataset, DatasetParameters
 
 def visualize_edge_mask(sample_img, edge_mask, outline_kernel, mask):
@@ -116,17 +116,29 @@ def create_edge_dataset(
 
     return edge_dataset
 
-if __name__ == '__main__':
+def run():
+    """
+    Executes the process of generating an edge dataset from image samples and their corresponding annotations.
+    This function performs the following steps:
+    1. Loads a pre-trained segmentation model.
+    2. Initializes dataset parameters and creates a dataset for prediction.
+    3. Iterates over the dataset, making predictions using Monte Carlo dropout to estimate uncertainty.
+    4. For each image in the batch, computes edge mask coordinates and generates edge dataset samples using the predictions and true masks.
+    5. Aggregates all edge dataset samples and saves them as a pickle file in the specified output directory.
+    The function is configurable via hardcoded paths and parameters for sample directories, model path, kernel size, batch size, window size, and visualization.
+    Note:
+        - The output is saved as 'edge_dataset.pkl' in the specified output directory.
+    """
     # Example usage:
-    samples_dir = r"D:\repos\preview-segmentation\dataset\samples"
-    annots_dir = r"D:\repos\preview-segmentation\dataset\annots"
+    samples_dir = r"D:\repos\preview-segmentation\dataset\samples_10"
+    annots_dir = r"D:\repos\preview-segmentation\dataset\annots_10"
     output_dir = r"D:\repos\preview-segmentation\dataset\edge_masks"
     model_path = r"\\3dhistech.com\Files\Dev\IA\AI\PrivateStorage\users\dani\regular_segmentor\train_20250201-235917\best_model"
     model = tf.keras.models.load_model(model_path, compile=False)
     kernel_size = 70  # width of the edge band
     batch_size = 6
     window_size = 10
-    visualize = True
+    visualize = False
 
     dataset_params = DatasetParameters(
         name='test',
@@ -161,3 +173,6 @@ if __name__ == '__main__':
 
     print(f"Edge dataset saved to {output_file}")
     print(f"Number of samples: {len(edge_dataset)}")
+
+if __name__ == '__main__':
+    run()

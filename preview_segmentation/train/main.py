@@ -1036,7 +1036,19 @@ def predict_and_save(model_path: str, dataset: tf.data.Dataset, destination_dir:
         overlayed_image.savefig(os.path.join(destination_dir, f"prediction_{idx}.png"))
         plt.close(overlayed_image)
 
-if __name__ == "__main__":
+def run():
+    """
+    Main training loop for segmentation model selection and evaluation.
+    This function iterates over different model sizes and dataset configurations to train and evaluate segmentation models.
+    For each configuration, it:
+        - Prepares training, validation, and test datasets.
+        - Sets up model parameters and learning rate scheduler.
+        - Trains a UNet-based model and evaluates its performance on the test set.
+        - Saves logs, predictions, and overlays for each run.
+        - Tracks and reports the best model based on test sensitivity.
+    Exceptions during training are logged, and the process continues with the next configuration.
+    At the end, prints the best model directory along with its sensitivity and IoU scores.
+    """
     max_sensitivity = 0
     best_model = None
 
@@ -1132,3 +1144,6 @@ if __name__ == "__main__":
                 print(f"Error occurred. Logged and continuing after a short delay.")
 
     print(f'Best model: {best_model}, Sensitivity: {best_sensitivity:.4f}, IoU: {best_iou:.4f}')
+
+if __name__ == "__main__":
+    run()

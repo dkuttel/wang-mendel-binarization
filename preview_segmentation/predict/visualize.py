@@ -6,7 +6,7 @@ import matplotlib.pyplot as plt
 import cv2
 
 from preview_segmentation.wm.utils import classify as classify_by_wm_method, load_sets_and_rules
-from preview_segmentation.mc_predict.visualize_with_gpu import generate_mask_with_sliding_window_cupy
+from preview_segmentation.predict.visualize_with_gpu import generate_mask_with_sliding_window_cupy
 
 class OverlayImage:
     """

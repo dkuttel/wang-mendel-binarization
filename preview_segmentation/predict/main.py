@@ -52,7 +52,23 @@ def mc_dropout_predictions(
 
         yield BatchData(batch_images.numpy(), batch_true_masks.numpy(), mean_predictions, std_predictions)
 
-if __name__ == "__main__":
+def run():
+    """
+    Runs the prediction pipeline for image segmentation using a pre-trained model with MC Dropout for uncertainty estimation.
+    This function performs the following steps:
+    1. Loads the model and test dataset from specified directories.
+    2. Iterates over the test dataset in batches, generating predictions and uncertainty estimates.
+    3. Saves each batch's predictions and related data to a pickle file in the output directory.
+    4. Launches a subprocess for each batch to visualize the predictions using a separate script.
+    5. Waits for all visualization subprocesses to complete before finishing.
+    Parameters:
+        None
+    Side Effects:
+        - Creates an output directory if it does not exist.
+        - Writes pickle files containing batch prediction data.
+        - Launches subprocesses for visualization.
+        - Prints progress and status messages to the console.
+    """
     model_path = r"\\3dhistech.com\Files\Dev\IA\AI\PrivateStorage\users\dani\regular_segmentor\train_20250201-235917\best_model"
     test_image_dir = r"\\3dhistech.com\Files\Dev\IA\AI\PrivateStorage\users\dani\regular_segmentor\dataset\test\samples"
     test_mask_dir = r"\\3dhistech.com\Files\Dev\IA\AI\PrivateStorage\users\dani\regular_segmentor\dataset\test\annots"
@@ -96,7 +112,11 @@ if __name__ == "__main__":
                 "use_fuzzy": use_fuzzy
             }, f)
 
-        proc = subprocess.Popen([sys.executable, "visualize.py", pickle_filename])
+        proc = subprocess.Popen([
+            sys.executable,
+            "-m", "preview_segmentation.predict.visualize",
+            pickle_filename
+        ])
         subprocesses.append(proc)
 
         batch_id += 1
@@ -111,3 +131,7 @@ if __name__ == "__main__":
             print("All subprocesses have terminated.")
         else:
             time.sleep(1)
+
+
+if __name__ == "__main__":
+    run()
