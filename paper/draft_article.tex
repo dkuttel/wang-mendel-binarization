@@ -1,0 +1,222 @@
+% IEEE conference paper template -- Hungarian content
+\documentclass[conference]{IEEEtran}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[hungarian]{babel}
+\usepackage{graphicx}
+\usepackage{amsmath}
+\usepackage{hyperref}
+
+%----------------------------------------------------
+\title{Monte Carlo Dropout-alapú bizonytalanságbecslés fuzzy logika segítségével képszegmentációban}
+
+\author{
+\IEEEauthorblockN{1\textsuperscript{st} Dániel Küttel}
+\IEEEauthorblockA{\textit{3DHISTECH Ltd.} \\
+\textit{Doctoral School of} \\
+\textit{Applied Informatics and Applied Mathematics}\\
+\textit{Óbuda University}\\
+Budapest, Hungary \\
+daniel.kuttel@stud.uni-obuda.hu}
+\and
+\IEEEauthorblockN{2\textsuperscript{nd} Miklós Kozlovszky}
+\IEEEauthorblockA{\textit{John von Neumann Faculty of Informatic} \\
+\textit{Óbuda University}\\
+Budapest, Hungary \\
+kozlovszky.miklos@nik.uni-obuda.hu}
+\and
+\IEEEauthorblockN{3\textsuperscript{rd} Béla Molnár}
+\IEEEauthorblockA{\textit{3DHistech Ltd.} \\
+Budapest, Hungary \\
+bela.molnar@3dhistech.com}
+}
+
+%----------------------------------------------------
+\begin{document}
+\maketitle
+
+%--------------------- ABSZTRAKT --------------------
+\begin{abstract}
+Bár korábban a képfeldolgozás területén, így a szemantikus szegmentációban is, a kutatások nagy részének elsősorban a pontosság­növekedést célzó megoldások voltak a célkeresztjében, az utóbbi években a fókusz egyre inkább a bizonytalanság vizsgálatának irányába tolódik. Míg a szegmentációs pontosság javítását célzó state-of-the-art kutatások szinte kizárólag a mélytanulásra, azon belül is a konvolúciós neurális hálózatokra összpontosítanak, addig a bizonytalanság kezelésével foglalkozó vizsgálatok többségében a fuzzy logikát hívják segítségül. Ez különösen fontos olyan alkalmazási területeken, ahol a bizonytalanság figyelembevétele a pontosságnál is kritikusabb, például az orvosi diagnosztikában. Ebben a kontextusban egy fuzzy logikán alapuló binarizálási lépést javaslunk a szegmentálási feladatokhoz, amely lehetővé teszi a modell kimeneti bizonytalanságának integrálását. Az eljárás nemcsak a pontosság növeléséhez járul hozzá, hanem csökkenti az optimalizálandó paraméterek számát is, miközben átláthatóbbá teszi a döntéshozatali folyamatot – mindezt a fuzzy logika előnyeinek kihasználásával.
+\end{abstract}
+
+\begin{IEEEkeywords}
+Monte Carlo Dropout, fuzzy logika, bizonytalanságbecslés, képszegmentáció
+\end{IEEEkeywords}
+
+%--------------------- TARTALOM ---------------------
+\section{Bevezetés}
+Az elmúlt években a szemantikus szegmentáció területén a konvolúciós neurális hálózatok váltak az elsődleges eszközzé\cite{Ronneberger15}. Ezek a gépi tanulással betanított modellek az adathalmaz jellegzetességeinek feltérképezésével jelentősen hatékonyabb működést biztosítanak a korábbi megoldásokhoz képest. Ugyanakkor alkalmazásuk számos kihívást is felvet: egyrészt a modellek \emph{black-box} jellege miatt az eredmények nehezen magyarázhatók, másrészt a kimenet jellemzően nem tartalmaz valószínűségi információt, ami problémás lehet olyan területeken, mint az önvezető járművek vagy az orvostechnológia.
+
+A digitális patológiában a szövetminták szkennelése során elengedhetetlen egy olyan lépés, amely az üveglemezen elhelyezkedő szövetek automatikus szegmentációját végzi el. A pontatlan szegmentáció túl sok hamis pozitív (FP) esetén lassítja a szkennelést, míg túl sok hamis negatív (FN) esetén diagnosztikailag releváns régiók maradhatnak ki.
+
+A jelenlegi rendszerben a szegmentáló modell egy 1024 x 512 pixeles valószínűségi maszkot generál, amely minden egyes képpontról meghatározza, hogy az a háttérhez vagy a mintához tartozik. A szkenneléshez használt bináris maszk egy előre meghatározott küszöbérték alapján készül, amely a képpontokat két csoportba sorolja \cite{Kuttel23}.
+
+Tapasztalataink szerint azonban a küszöbérték alapú binarizáció nem nyújt kellően robusztus eredményt, mivel mintánként eltérő optimális értéket igényel. Míg kutatási környezetben lehetőség van ennek finomhangolására a szkennelés során, diagnosztikai alkalmazásokban ez a megoldás nem megvalósítható.
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.9\linewidth]{figures/figure_1.png}
+    \caption{Az ábra szemlélteti, hogy a teljes tárgylemez képalkotásakor számos zavaró körülmény ronthatja a megfelelő fókuszmélység megtalálását. A felső két blokk a szkennelőberendezés optikájának és a szövettani tárgylemeznek a különböző rétegekkel, azaz az üveg tárgylemezzel; a mintával; a fedőüveggel; a fedőragasztóval; a ragasztóban lévő esetleges légbuborékokkal; valamint az üvegfelületeken lévő szennyeződésekkel, ujjlenyomatokkal és jelölőanyagokkal kapcsolatos leleteket mutatja. Az alsó blokk a szövettani tárgylemez felső nézetét mutatja. Az illusztráció nem méretarányos. Kép forrása: \cite{Kuttel23}.}
+    \label{fig:overview}
+\end{figure}
+
+\begin{table*}[htbp]
+    \caption{Példák a generált fuzzy szabályokra. Az adatsor: (előzmény, előzmény, következmény).}
+    \label{tab:rules}
+    \centering
+    \begin{tabular}{ll}
+        \hline
+        Adatsor & Szabály \\
+        \hline
+        (0, 0, 0) & Ha az átlag nagyon alacsony és a szórás nagyon alacsony, akkor képpont a háttérhez tartozik. \\
+        (0, 1, 0) & Ha az átlag nagyon alacsony és a szórás alacsony, akkor képpont a háttérhez tartozik. \\
+        (0, 2, 0) & Ha az átlag nagyon alacsony és a szórás közepes, akkor képpont a háttérhez tartozik. \\
+        (0, 3, 1) & Ha az átlag nagyon alacsony és a szórás magas, akkor képpont a mintához tartozik. \\
+        (1, 1, 0) & Ha az átlag alacsony és a szórás alacsony, akkor képpont a háttérhez tartozik. \\
+        \hline
+    \end{tabular}
+\end{table*}
+Az utóbbi időben megnőtt az érdeklődés a mélytanulási modellek bizonytalanságának modellezése iránt\cite{Mccrindle21}. Egyes megközelítések Bayes-i módszereket alkalmaznak, ám ezek számításigényesek. Egy alternatív megoldás a bizonytalanság becslésére egy közelítő eljárás alkalmazása \cite{Gal16}. Az említett kutatás kimutatta, hogy a dropout alkalmazása a súlyrétegek előtt matematikailag ekvivalens egy mély Gauss-folyamatokban végzett variációs inferenciával. Ez az értelmezés lehetőséget teremt a modell bizonytalanságának reprezentálására anélkül, hogy növelné a számítási komplexitást vagy csökkentené a tesztelési pontosságot.
+
+Az orvosi képalkotás sajátosságai miatt az adathalmazok gyakran zajjal terheltek, és a biológiai háttérinformációk hiánya tovább növeli a feljelölések bizonytalanságát. Ezért elengedhetetlen, hogy a modellek képesek legyenek kezelni ezt a bizonytalanságot. Az irodalomban elterjedt megközelítés a fuzzy logika alkalmazása, amely lehetőséget biztosít a hagyományos mélytanulási modellek és a fuzzy logikai rendszerek kombinálására \cite{Deng16}. A fuzzy logikai szabályalkotás azonban nagy szakértelmet igényel, akárcsak a minták manuális feljelölése. Erre a kihívásra nyújt megoldást egy tanulmány, amely általános módszert mutat be fuzzy szabályok numerikus adatokból történő generálására \cite{Wang92}.
+
+Jelen munkánk célja egy meglévő U-Net architektúrájú szegmentáló modell továbbfejlesztése oly módon, hogy az képes legyen modellezni a bizonytalanságot. Az így kinyert bizonytalansági információk felhasználásával a modell kimenetének utófeldolgozását automatizált módon fuzzy logika segítségével végezzük el. A dolgozatban bemutatjuk a használt módszereket, majd egy egészségügyi alkalmazáson keresztül értékeljük a javasolt módszer hatékonyságát.
+
+
+\section{Módszertan}
+
+\subsection{Monte Carlo Dropout}
+A Monte Carlo Dropout (MC~Dropout) egy elterjedt technika a mély neurális hálózatok bizonytalanságának becslésére. A módszer lényege, hogy az inferencia során is aktívan tartjuk a tanításkor használt dropout rétegeket, így minden előrejelzéskor eltérő hálózati konfigurációt használunk. Azáltal, hogy többszörös előrejelzést végzünk ugyanarra a bemenetre, statisztikai alapú becslést adhatunk a model bizonytalanságára \cite{Gal16}. Ez a megközelítés lehetővé teszi a mélytanulási modellek predikciós varianciájának számszerűsítését, amely különösen fontos az orvosi képfeldolgozásban, ahol a megbízható döntéshozatalhoz nemcsak egyetlen előrejelzés, hanem annak bizonytalansági mértéke is szükséges.
+
+A meglévő implementáción ennek tükrében annyit kellet módosítani, hogy a U-Net architektúra minden szintjén a konvolúciós blokkhoz hozzáadunk egy dropout réteget. A konvolúciós blokk két egymás utáni 3×3-as konvolúciós rétegből áll, amelyek mindegyike ReLU aktivációval, Spatial Dropout-tal és opcionális Group Normalization-nel (GN) egészül ki \figurename~\ref{fig:block}. A U-Net encode-oló és decodoló szakaszán egyaránt használunk dropout-t.
+
+\subsection{Wang–Mendel módszer a fuzzy szabályok tanítására}
+Wang-Mendel módszer egy szabályalapú fuzzy rendszerek tanítására szolgáló eljárás, amely kifejezetten az emberi döntéshozatalt leképező rendszerek fejlesztésére alkalmas. Az algoritmus a bemeneti és kimeneti adatokból automatikusan generál szabályokat, amelyeket súlyozva rendez egy fuzzy szabálybázisba. Az így létrehozott rendszer képes kezelni a zajos és nem teljesen strukturált adatokat, miközben értelmezhető szabályokat biztosít az adott problématerület számára \cite{Wang92}. Az orvosi képfeldolgozásban a Wang-Mendel módszer alkalmazható a diagnosztikai döntések támogatására, mivel a szabályalapú modell lehetőséget teremt a predikciók  magyarázhatóságára.
+
+A módszert a következő lépésekkel lehet összefoglalni:
+\begin{enumerate}
+    \item Az input és output terek fuzzy régiókra való osztása -- Az adatok tartományait fuzzy halmazokkal osztjuk fel.
+    \item Fuzzy szabályok generálása az adatok alapján -- Az adatokból "HA-AKKOR" szabályok képződnek.
+    \item Minden fuzzy szabályhoz egy fokozat hozzárendelése -- Ez segít a szabályok közötti konfliktusok feloldásában.
+    \item A bemenet és kimenet közötti kapcsolat meghatározása -- A szabálybázis alapján egy defuzzifikációs eljárással meghatározzák a rendszer válaszát.
+\end{enumerate}
+
+A fenti lépéseket Pythonban implementáltuk a NumPy és scikit-learn csomagok segítségével. A fuzzy halmazokat háromszögalakú tagsági függvényekkel határoztuk meg (\figurename~\ref{fig:tri}), a szabályokra példát az \tablename~\ref{tab:rules} mutat. A szabályok tanításához használt adathalmazt a következő alfejezet mutatja be.
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.8\linewidth]{figures/figure_3.png}
+    \caption{Háromszög tagsági függvények a bemeneti változók felosztására.}
+    \label{fig:tri}
+\end{figure}
+
+\begin{figure*}[htbp]
+    \centering
+    \includegraphics[width=0.9\linewidth]{figures/figure_2.png}
+    \caption{Konvolúciós blokk rétegei.}
+    \label{fig:block}
+\end{figure*}
+
+\subsection{Adathalmaz és előfeldolgozás}
+Tekintettel arra, hogy esetünkben a szegmentálási probléma megfelel egy pixel szintű klasszifikációnak, így az adathalmaz összeállítását is ennek tükrében végeztük el. Első lépésben random válogatással kiválasztottunk a szegmentáló modell tanításához használt adathalmazból N darab képet, majd ennek a képnek eltároltuk a WM-módszer szempontjából releváns részeket. Mivel minden a tanítóadatok között szerepelt képhez tartozik egy bináris maszk kép is, ezért a maszkok dilatált és erodált változatainak különbségét képezve megkapjuk a pixelek azon halmazát, ahol a predikciók vizsgálata alapján bizonytalan és kevésbé bizonytalan pixelek váltakoznak. Tekintettel arra, hogy 1024x512 pixeles képekkel dolgozunk, és a minta aránya jelentősen kisebb a háttérhez képest, ezért a számítási igény jelentősen csökkenthető ezzel a megoldással. A részletezett módszer látható a \figurename~\ref{fig:data} ábrán.
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.8\linewidth]{figures/figure_4.png}
+    \caption{A szakértő által feljelölt maszk képek dilatált és erodált változatának különbsége meghatároz egy olyan területet (piros körvonalak közötti sáv), ahol a bizonytalanság szempontjából leginkább releváns képpontok találhatóak. Így az adathalmazba csak az ezekhez tartozó átlag és szórás értékek kerültek.}
+    \label{fig:data}
+\end{figure}
+
+A képpont koordinátáit kell eltárolni tehát, illetve a maszk kép ezen képponton felvett értékét: 0 -- amennyiben háttér, 1 -- ha minta.
+
+A következő lépés, hogy a vizsgált képekre lefuttatjuk a MC dropout módszerrel a predikciót. A módszer egyetlen paramétere a predikció ismétléseinek a száma. Ezután az így kapott valószínűségi térképek alapján minden kép kimenetéhez ki tudjuk számolni az átlagot és a szórást. A végső adathalmaz összeállítása előtt azonban még egy konvolúciós lépéssel minden képpont átlag és szórás értékeit helyettesítjük a lokális környezetére számított átlag értékkel. Ennek a környezetnek a nagyságát a konvolúciós ablak mérete határozza meg.
+
+Végül tehát lesz egy listánk, melynek minden eleme egy képpontnak feleltethető meg, és három értéket tartalmaz: \emph{(átlag, szórás, kimenet)}. Ez a lista, aminek a dimenziója 6 kép esetén: (1.106.104, 3), fogja alkotni a WM módszer bementét. A kiértékelés céljából azonban 0.7/0.3 arányban tanító, és teszt részekre bontjuk az adathalmazt.
+
+\subsection{Szegmentáló modell betanítása}
+A szegmentálást végző U-Net modell betanítása a módosított architektúrával (hozzáadott dropout), de az eredeti megoldáshoz képest változatlan módon történt \cite{Kuttel23}.
+
+\subsection{Kiértékelési metrikák}
+A módszert Precision, Recall és F1~Score metrikákkal értékeltük:
+\begin{equation}
+    \mathrm{Precision}=\frac{TP}{TP+FP}
+\end{equation}
+
+\begin{equation}
+    \mathrm{Recall}=\frac{TP}{TP+FN}
+\end{equation}
+
+\begin{equation}
+    F1=2\cdot\frac{\mathrm{Precision}\cdot \mathrm{Recall}}{\mathrm{Precision}+\mathrm{Recall}}
+\end{equation}
+
+\begin{figure*}[htbp]
+    \centering
+    \includegraphics[width=0.9\linewidth]{figures/figure_5.png}
+    \caption{a) Eredeti kép, rajta a szakértő által feljelölt maszk körvonala piros színnel. b-c) MC dropout használatával készített predikciók a bizonytalanság becsléshez. d) A javasolt módszerrel készített bináris maszk. e) A kapott bináris maszk összevetése a szakértői feljelöléssel: zöld színnel a TP pixelek, piros színnel a FN pixelek.}
+    \label{fig:results}
+\end{figure*}
+
+\section{Eredmények}
+A kiértékelés a korábban bemutatott adathalmazon, annak a tesztelés céljából leválasztott részén történt. A kiértékelés során azt vizsgáltuk, hogy manuális módon történő paraméter hangolás nélkül a megtanult szabályok alkalmazásával milyen jósággal tudjuk a modell által predikált valószínűségi térképet utófeldolgozni, hogy megkapjuk a szkenneléshez szükséges bináris maszkot. Az eredményeket a \tablename~\ref{tab:results_1} és \tablename~\ref{tab:results_2} foglalja össze.
+
+\begin{table}[htbp]
+    \caption{Eredmények kiértékelése, félkövér szedéssel kiemelve a legmagasabb értékeket az egyes metrikák esetén. T – választott küszöbérték az egyszerű binarizációhoz}
+    \label{tab:results_1}
+    \centering
+    \begin{tabular}{lcccc}
+        \hline
+        Metrika & Javasolt módszer & T = 0.3 & FT = 0.6 & T = 0.9 \\
+        \hline
+        Precision & 0.81 & 0.60 & 0.65 & \textbf{0.84} \\
+        Recall & 0.94 & \textbf{0.98} & 0.97 & 0.90 \\
+        F1 & \textbf{0.87} & 0.75 & 0.78 & \textbf{0.87} \\
+        \hline
+    \end{tabular}
+\end{table}
+
+A \tablename~\ref{tab:results_1} leolvasható, hogy F1~Score tekintetében a legjobban a javasolt módszer teljesített. Összevetve a hasonló F1~Score-t teljesítő megoldással, ahol a küszöbérték 0.9 értékre volt állítva, megállapíthatjuk, hogy a Recall a javasolt módszer esetén 3 százalékkal nagyobb, ami azt jelenti, hogy kevesebb FN hibát eredményezett, mint a küszöbértékkel meghatározott kimenet esetén.
+
+A \tablename~\ref{tab:results_2} kiderül, hogy véletlenszerűen választott képek esetén a képek számának növelésével ebben az esetben nem lehetett javulást elérni. A legjobb eredményt minden metrikát nézve akkor értük el, ha hat képből nyertük ki a WM módszerrel történő szabályalkotáshoz szükséges adatokat.
+
+Az \figurename~\ref{fig:results} megtekinthető a javasolt módszer eredménye egy szövet detekciót megvalósító folyamat esetén. A maszk képet összevetve a MC dropout-tal kapott átlagolt kimenettel, azt láthatjuk, hogy a javasolt módszerrel a binarizált maszk a szórás figyelembevételével szűkebben jelöli fel a digitalizálandó mintát, így csökkentve a FP képpontokat és a szkennelési időt. A bemutatott példa csak kis részén látható olyan képpont, ami FN detekció eredménye (a jobb oldali képen pirossal jelölve).
+
+\begin{table}[htbp]
+    \caption{A szabályalkotáshoz használt képek számának változtatásával kapott eredmények.}
+    \label{tab:results_2}
+    \centering
+    \begin{tabular}{lccc}
+        \hline
+        Metrika & Javasolt módszer & Javasolt módszer & Javasolt módszer \\
+                & (i: 6)           & (i: 10)          & (i: 36) \\
+        \hline
+        Precision & \textbf{0.81} & 0.76 & 0.77 \\
+        Recall & \textbf{0.94} & 0.90 & \textbf{0.94} \\
+        F1 & \textbf{0.87} & 0.83 & 0.85 \\
+        \hline
+    \end{tabular}
+\end{table}
+
+\section{Megbeszélés}
+A tanulmány eredményei igazolják, hogy a Monte Carlo Dropout és a fuzzy logikán alapuló utófeldolgozás kombinációja hatékonyan módszer lehet a kimeneti maszk előállításához. Az alkalmazott módszer jobb teljesítményt mutatott, mint a fix küszöbérték-alapú binarizációs megközelítések.
+
+A módszer robusztusságát az is igazolja, hogy különböző méretű tanító adathalmazok esetén stabil teljesítményt nyújtott. Az eredmények azt mutatják, hogy már hat kép felhasználása is elegendő a fuzzy szabályok hatékony generálásához, ami azt sugallja, hogy egy kis, de reprezentatív adathalmaz megfelelő kiindulópont lehet az eljárás számára.
+
+A mélytanulás-alapú képszegmentálásban a bizonytalanság becslése kulcsfontosságú a modellek megbízhatóságának biztosításához. A Monte Carlo Dropout integrálása lehetővé teszi a szegmentációs eredmények valószínűségi értelmezését, amely alapján számszerűsíthető a modell magabiztossága. Ez az információ a fuzzy logikán alapuló utófeldolgozással kombinálva lehetőséget ad arra, hogy a pixelek osztályozása során az adott bizonytalansági szint figyelembevételével döntsünk.
+
+Bár a módszer hatékonyan csökkenti a hamis negatívokat, bizonyos esetekben a precizitás még tovább javítható. Ez arra utal, hogy a bizonytalanság becslési folyamatának finomítása tovább növelheti a teljesítményt.
+
+Noha az U-Net széles körben használt az orvosi képfeldolgozásban, a módszert érdemes lenne más mélytanulási modelleken és különböző adathalmazokon is tesztelni annak érdekében, hogy általánosíthatóságát igazoljuk. A fuzzy szabálygenerálás optimalizálása és a módszer szélesebb körű validálása további kutatásokat igényel.
+
+%--------------------- BIBLIOGRÁFIA -----------------
+\begin{thebibliography}{00}
+\bibitem{Ronneberger15} O.~Ronneberger, P.~Fischer, and T.~Brox, ``U-Net: Convolutional Networks for Biomedical Image Segmentation,'' in \emph{MICCAI~2015}, pp.~234--241.
+\bibitem{Kuttel23} D.~Küttel \emph{et~al.}, ``Artifact Augmentation for Enhanced Tissue Detection in Microscope Scanner Systems,'' \emph{Sensors}, vol.~23, no.~22, p.~9243, 2023.
+\bibitem{Mccrindle21} B.~McCrindle \emph{et~al.}, ``A Radiology-Focused Review of Predictive Uncertainty for AI Interpretability in Computer-Assisted Segmentation,'' \emph{Radiology: AI}, vol.~3, no.~6, 2021.
+\bibitem{Gal16} Y.~Gal and Z.~Ghahramani, ``Dropout as a Bayesian Approximation: Representing Model Uncertainty in Deep Learning,'' in \emph{ICML~2016}, pp.~1050--1059.
+\bibitem{Deng16} Y.~Deng \emph{et~al.}, ``A Hierarchical Fused Fuzzy Deep Neural Network for Data Classification,'' \emph{IEEE Trans. Fuzzy Systems}, vol.~25, no.~4, pp.~1006--1012, 2016.
+\bibitem{Wang92} L.~X.~Wang and J.~M.~Mendel, ``Generating Fuzzy Rules by Learning from Examples,'' \emph{IEEE Trans. Systems, Man, and Cybernetics}, vol.~22, no.~6, pp.~1414--1427, 1992.
+\end{thebibliography}
+
+\end{document}

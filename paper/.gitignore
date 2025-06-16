@@ -1,0 +1,50 @@
+# LaTeX intermediate files
+*.aux
+*.bbl
+*.blg
+*.brf
+*.idx
+*.ilg
+*.ind
+*.lof
+*.log
+*.lot
+*.out
+*.toc
+*.acn
+*.acr
+*.alg
+*.glg
+*.glo
+*.gls
+*.fls
+*.fdb_latexmk
+*.synctex.gz
+*.nav
+*.snm
+*.vrb
+
+# PDF and other output files
+*.pdf
+*.dvi
+*.ps
+
+# Editors
+*~
+*.swp
+*.bak
+
+# MacOS
+.DS_Store
+
+# TeXShop
+*.texpadtmp
+
+# Latexmk
+latexmkrc
+
+# Subfolders
+*/_minted*
+*/build/
+*/output/
+*/auto/
