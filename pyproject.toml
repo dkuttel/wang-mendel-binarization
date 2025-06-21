@@ -28,6 +28,8 @@ train = "preview_segmentation.train.main:run"
 [tool.poetry.group.dev.dependencies]
 ipykernel = "^6.29.5"
 scikit-image = "^0.25.2"
+plotly = "^6.1.2"
+nbformat = "^5.10.4"
 
 [build-system]
 requires = ["poetry-core>=1.0.0"]
