@@ -25,6 +25,10 @@ generate_rules = "preview_segmentation.wm.generate_rules:run"
 predict = "preview_segmentation.predict.main:run"
 train = "preview_segmentation.train.main:run"
 
+[tool.poetry.group.dev.dependencies]
+ipykernel = "^6.29.5"
+scikit-image = "^0.25.2"
+
 [build-system]
 requires = ["poetry-core>=1.0.0"]
 build-backend = "poetry.core.masonry.api"
